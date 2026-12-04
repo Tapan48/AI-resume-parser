@@ -25,6 +25,10 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
 ignore = ["B008"]  # FastAPI Depends()/File() in defaults
 
+[tool.ruff.lint.isort]
+# The local alembic/ folder holds migrations; the import is the installed package.
+known-third-party = ["alembic"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -42,6 +46,8 @@ addopts = "-m 'not llm'"
 [tool.coverage.run]
 source = ["app"]
 branch = true
+# SQLAlchemy async runs code inside greenlets; trace those too.
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 show_missing = true
