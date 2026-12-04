@@ -1,0 +1,189 @@
+"""Application error hierarchy and the handlers that turn errors into a consistent JSON envelope.
+
+Every error response looks like:
+    {"error": {"code": "...", "message": "...", "details": {...}}, "request_id": "..."}
+"""
+
+import logging
+from typing import Any, ClassVar
+
+from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.logging import get_request_id
+
+logger = logging.getLogger(__name__)
+
+
+class AppError(Exception):
+    """Base class for all expected, client-facing errors."""
+
+    code: ClassVar[str] = "INTERNAL_ERROR"
+    status_code: ClassVar[int] = status.HTTP_500_INTERNAL_SERVER_ERROR
+    default_message: ClassVar[str] = "An unexpected error occurred."
+
+    def __init__(self, message: str | None = None, details: dict[str, Any] | None = None) -> None:
+        self.message = message or self.default_message
+        self.details = details or {}
+        super().__init__(self.message)
+
+
+# --- Upload / PDF errors -------------------------------------------------------------------
+
+
+class EmptyFileError(AppError):
+    code = "EMPTY_FILE"
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_message = "The uploaded file is empty."
+
+
+class UnsupportedFileTypeError(AppError):
+    code = "UNSUPPORTED_FILE_TYPE"
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    default_message = "Only PDF files are supported."
+
+
+class FileTooLargeError(AppError):
+    code = "FILE_TOO_LARGE"
+    status_code = status.HTTP_413_CONTENT_TOO_LARGE
+    default_message = "The uploaded file is too large."
+
+
+class InvalidPdfError(AppError):
+    code = "INVALID_PDF"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = "The file is not a readable PDF."
+
+
+class EncryptedPdfError(AppError):
+    code = "ENCRYPTED_PDF"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = "Password-protected PDFs are not supported."
+
+
+class TooManyPagesError(AppError):
+    code = "TOO_MANY_PAGES"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = "The PDF has too many pages."
+
+
+class NoExtractableTextError(AppError):
+    code = "NO_EXTRACTABLE_TEXT"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = (
+        "Not enough text could be extracted from the PDF. Scanned (image-only) PDFs are not "
+        "supported."
+    )
+
+
+# --- Resource errors -----------------------------------------------------------------------
+
+
+class ResumeNotFoundError(AppError):
+    code = "RESUME_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    default_message = "Resume not found."
+
+
+class MatchNotFoundError(AppError):
+    code = "MATCH_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    default_message = "Match analysis not found."
+
+
+class ResumeNotParsedError(AppError):
+    code = "RESUME_NOT_PARSED"
+    status_code = status.HTTP_409_CONFLICT
+    default_message = "The resume has not been parsed successfully yet."
+
+
+# --- LLM errors ----------------------------------------------------------------------------
+
+
+class LLMError(AppError):
+    """Base class for failures talking to, or understanding, the LLM."""
+
+
+class LLMUnavailableError(LLMError):
+    code = "LLM_UNAVAILABLE"
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_message = "The AI service is temporarily unavailable. Please try again later."
+
+
+class LLMInvalidResponseError(LLMError):
+    code = "LLM_INVALID_RESPONSE"
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_message = "The AI service returned a response that could not be validated."
+
+
+class LLMRefusalError(LLMError):
+    code = "LLM_REFUSAL"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = "The AI service declined to process this content."
+
+
+class LLMOutputTruncatedError(LLMError):
+    code = "LLM_OUTPUT_TRUNCATED"
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_message = "The AI response was cut off before it was complete."
+
+
+# --- Handlers ------------------------------------------------------------------------------
+
+
+def _envelope(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "error": {"code": code, "message": message, "details": details or {}},
+        "request_id": get_request_id(),
+    }
+
+
+async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppError)
+    log = logger.error if exc.status_code >= 500 else logger.info
+    log("app_error", extra={"error_code": exc.code, "status_code": exc.status_code})
+    return JSONResponse(
+        status_code=exc.status_code, content=_envelope(exc.code, exc.message, exc.details)
+    )
+
+
+async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    errors = [
+        {"loc": list(err.get("loc", [])), "msg": err.get("msg", ""), "type": err.get("type", "")}
+        for err in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content=jsonable_encoder(
+            _envelope("VALIDATION_ERROR", "The request is invalid.", {"errors": errors})
+        ),
+    )
+
+
+async def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=_envelope(code, str(exc.detail)),
+        headers=getattr(exc, "headers", None),
+    )
+
+
+async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled_error", exc_info=exc)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content=_envelope(AppError.code, AppError.default_message),
+    )
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)

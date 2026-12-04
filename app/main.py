@@ -1,0 +1,43 @@
+"""Application factory."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+
+from app.api.v1 import health
+from app.core.config import Settings, get_settings
+from app.core.errors import register_error_handlers
+from app.core.logging import RequestContextMiddleware, configure_logging
+from app.schemas.common import ErrorResponse
+
+API_PREFIX = "/api/v1"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description="Upload PDF resumes, extract structured data with an LLM, and match them "
+        "against job descriptions.",
+        lifespan=lifespan,
+        responses={500: {"model": ErrorResponse, "description": "Unexpected server error"}},
+    )
+    app.state.settings = settings
+    app.add_middleware(RequestContextMiddleware)
+    register_error_handlers(app)
+
+    api = APIRouter(prefix=API_PREFIX)
+    api.include_router(health.router)
+    app.include_router(api)
+    return app
+
+
+app = create_app()
