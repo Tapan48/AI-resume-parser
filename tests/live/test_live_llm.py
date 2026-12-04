@@ -55,7 +55,7 @@ async def test_parse_and_match_with_real_model(provider: str) -> None:
     assert parsed.experience[0].company == "Acme Corp"
     assert parsed.experience[0].is_current is True
 
-    matched = {s.skill.casefold() for s in result.matching_skills}
-    assert "python" in matched
+    # Models may label a skill by the JD's wording ("3+ years of Python experience").
+    assert any("python" in s.skill.casefold() for s in result.matching_skills)
     assert any("kubernetes" in s.skill.casefold() for s in result.missing_skills)
     assert result.score >= 60
