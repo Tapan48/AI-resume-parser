@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     llm_max_tokens: int = Field(default=16_000, ge=1_024)
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
+    # If the model declines a request, let the API retry it on a fallback model it picks.
+    llm_refusal_fallback: bool = True
 
     # Upload / PDF limits
     max_upload_mb: int = Field(default=5, ge=1)
