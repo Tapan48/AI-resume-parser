@@ -55,7 +55,12 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(environment="test", log_level="WARNING", database_url=TEST_DATABASE_URL)
+    return Settings(
+        environment="test",
+        log_level="WARNING",
+        database_url=TEST_DATABASE_URL,
+        anthropic_api_key=None,
+    )
 
 
 @pytest.fixture
