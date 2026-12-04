@@ -70,6 +70,12 @@ class TooManyPagesError(AppError):
     default_message = "The PDF has too many pages."
 
 
+class TextTooLongError(AppError):
+    code = "TEXT_TOO_LONG"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = "The PDF contains more text than a resume is expected to have."
+
+
 class NoExtractableTextError(AppError):
     code = "NO_EXTRACTABLE_TEXT"
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
