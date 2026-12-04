@@ -20,7 +20,7 @@ async def _make_resume(repo: ResumeRepository, sha: str = "a" * 64, name: str = 
 
 
 async def test_create_and_get_resume(session: AsyncSession) -> None:
-    repo = ResumeRepository(session)
+    repo = ResumeRepository(session, None)
     resume = await _make_resume(repo)
     await session.commit()
 
@@ -32,7 +32,7 @@ async def test_create_and_get_resume(session: AsyncSession) -> None:
 
 
 async def test_mark_parsed_and_failed(session: AsyncSession) -> None:
-    repo = ResumeRepository(session)
+    repo = ResumeRepository(session, None)
     resume = await _make_resume(repo)
 
     await repo.mark_failed(resume, error_code="LLM_UNAVAILABLE", error_message="down")
@@ -49,7 +49,7 @@ async def test_mark_parsed_and_failed(session: AsyncSession) -> None:
 
 
 async def test_get_parsed_by_sha256_ignores_unparsed(session: AsyncSession) -> None:
-    repo = ResumeRepository(session)
+    repo = ResumeRepository(session, None)
     pending = await _make_resume(repo, sha="b" * 64)
     assert await repo.get_parsed_by_sha256("b" * 64) is None
 
@@ -59,7 +59,7 @@ async def test_get_parsed_by_sha256_ignores_unparsed(session: AsyncSession) -> N
 
 
 async def test_list_paginated(session: AsyncSession) -> None:
-    repo = ResumeRepository(session)
+    repo = ResumeRepository(session, None)
     for i in range(3):
         await _make_resume(repo, sha=str(i) * 64, name=f"{i}.pdf")
     await session.commit()
@@ -72,8 +72,8 @@ async def test_list_paginated(session: AsyncSession) -> None:
 
 
 async def test_matches_cascade_on_resume_delete(session: AsyncSession) -> None:
-    resumes = ResumeRepository(session)
-    matches = MatchRepository(session)
+    resumes = ResumeRepository(session, None)
+    matches = MatchRepository(session, None)
     resume = await _make_resume(resumes)
     match = await matches.create(
         resume_id=resume.id,
@@ -96,9 +96,9 @@ async def test_matches_cascade_on_resume_delete(session: AsyncSession) -> None:
 
 
 async def test_match_score_constraint(session: AsyncSession) -> None:
-    resume = await _make_resume(ResumeRepository(session))
+    resume = await _make_resume(ResumeRepository(session, None))
     with pytest.raises(IntegrityError):
-        await MatchRepository(session).create(
+        await MatchRepository(session, None).create(
             resume_id=resume.id,
             job_title=None,
             job_description="x",

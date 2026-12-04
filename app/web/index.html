@@ -19,11 +19,94 @@
       </div>
     </div>
     <nav class="topnav">
+      <span id="whoami" class="whoami" hidden></span>
+      <button type="button" id="admin-btn" class="ghost" hidden>Access requests</button>
       <a href="/docs" target="_blank" rel="noopener">API docs</a>
+      <button type="button" id="signout-btn" class="ghost" hidden>Sign out</button>
     </nav>
   </header>
 
-  <main class="layout">
+  <!-- Signed out: sign in, or ask for access -->
+  <main class="auth-layout" id="auth-view" hidden>
+    <section class="panel" aria-labelledby="auth-heading">
+      <h2 id="auth-heading" class="visually-hidden">Account</h2>
+      <div class="tabs" role="tablist" aria-label="Account">
+        <button type="button" role="tab" id="tab-signin" aria-controls="pane-signin" aria-selected="true">Sign in</button>
+        <button type="button" role="tab" id="tab-join" aria-controls="pane-join" aria-selected="false" tabindex="-1">Request access</button>
+      </div>
+
+      <div id="pane-signin" role="tabpanel" aria-labelledby="tab-signin">
+        <form id="signin-form" novalidate>
+          <label for="signin-email">Email</label>
+          <input id="signin-email" type="email" autocomplete="username" required>
+          <label for="signin-password">Password</label>
+          <input id="signin-password" type="password" autocomplete="current-password" required>
+          <button type="submit" class="primary full">Sign in</button>
+        </form>
+      </div>
+
+      <div id="pane-join" role="tabpanel" aria-labelledby="tab-join" hidden>
+        <form id="request-form" novalidate>
+          <p class="muted form-intro">This app uses a paid AI service, so accounts are by invitation. Ask for access and you'll get an email with a sign-up link once it's approved.</p>
+          <label for="request-email">Email</label>
+          <input id="request-email" type="email" autocomplete="email" required>
+          <button type="submit" class="primary full">Request access</button>
+        </form>
+        <form id="open-register-form" novalidate hidden>
+          <label for="open-email">Email</label>
+          <input id="open-email" type="email" autocomplete="username" required>
+          <label for="open-password">Password <span class="muted">(8+ characters)</span></label>
+          <input id="open-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+          <button type="submit" class="primary full">Create account</button>
+        </form>
+      </div>
+      <div id="auth-status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <!-- Opened from an invitation email (#invite=...) -->
+  <main class="auth-layout" id="invite-view" hidden>
+    <section class="panel" aria-labelledby="invite-heading">
+      <div class="panel-head"><h2 id="invite-heading">Set your password</h2></div>
+      <div id="invite-status" aria-live="polite"></div>
+      <form id="invite-form" novalidate hidden>
+        <label for="invite-email">Email</label>
+        <input id="invite-email" type="email" autocomplete="username" readonly>
+        <label for="invite-password">Password <span class="muted">(8+ characters)</span></label>
+        <input id="invite-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+        <label for="invite-confirm">Repeat password</label>
+        <input id="invite-confirm" type="password" autocomplete="new-password" required>
+        <button type="submit" class="primary full">Create account</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Owner only: review access requests -->
+  <main class="admin-layout" id="admin-view" hidden>
+    <section class="panel" aria-labelledby="admin-heading">
+      <div class="panel-head admin-head">
+        <h2 id="admin-heading">Access requests</h2>
+        <div class="form-actions">
+          <label for="admin-filter" class="visually-hidden">Show</label>
+          <select id="admin-filter">
+            <option value="">All</option>
+            <option value="pending" selected>Waiting</option>
+            <option value="approved">Invited</option>
+            <option value="registered">Registered</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <button type="button" id="admin-refresh" class="ghost">Refresh</button>
+          <button type="button" id="admin-back" class="ghost">Back to matching</button>
+        </div>
+      </div>
+      <div id="admin-status" aria-live="polite"></div>
+      <ul id="admin-list" class="admin-list"></ul>
+      <p id="admin-empty" class="muted" hidden>Nothing here.</p>
+    </section>
+  </main>
+
+  <!-- Signed in: the matcher -->
+  <main class="layout" id="app-view" hidden>
     <!-- Step 1: resume -->
     <section class="panel" aria-labelledby="resume-heading">
       <div class="panel-head">

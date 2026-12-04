@@ -23,10 +23,23 @@ def test_production_requires_key_for_selected_provider(provider: str) -> None:
         )
     Settings(  # the other provider's key is not required
         environment="production",
+        jwt_secret="x" * 32,
         llm_provider=provider,  # type: ignore[arg-type]
         openai_api_key="sk-test-dummy" if provider == "openai" else None,
         anthropic_api_key="sk-test-dummy" if provider == "anthropic" else None,
     )
+
+
+@pytest.mark.parametrize("secret", [None, "too-short"])
+def test_production_requires_a_real_jwt_secret(secret: str | None) -> None:
+    extra = {} if secret is None else {"jwt_secret": secret}
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            openai_api_key="sk-test-dummy",
+            **extra,  # type: ignore[arg-type]
+        )
 
 
 async def test_declared_oversized_body_is_rejected_early(client: AsyncClient) -> None:

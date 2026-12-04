@@ -19,10 +19,12 @@ from app.services.job_matcher import JobMatcher
 
 
 class MatchService:
-    def __init__(self, session: AsyncSession, matcher: JobMatcher, settings: Settings) -> None:
+    def __init__(
+        self, session: AsyncSession, matcher: JobMatcher, settings: Settings, owner_id: uuid.UUID
+    ) -> None:
         self.session = session
-        self.resumes = ResumeRepository(session)
-        self.matches = MatchRepository(session)
+        self.resumes = ResumeRepository(session, owner_id)
+        self.matches = MatchRepository(session, owner_id)
         self.matcher = matcher
         self.settings = settings
 

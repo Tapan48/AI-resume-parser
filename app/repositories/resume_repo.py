@@ -1,17 +1,25 @@
-"""Data access for resumes. Repositories flush; callers own commit boundaries."""
+"""Data access for resumes. Repositories flush; callers own commit boundaries.
+
+A repository built with an `owner_id` only ever sees that user's resumes, so a request can't
+reach another user's data by guessing an id. `owner_id=None` is unscoped (CLI and tests).
+"""
 
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Resume, ResumeStatus
 
 
 class ResumeRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, owner_id: uuid.UUID | None) -> None:
         self.session = session
+        self.owner_id = owner_id
+
+    def _scoped[T: Any](self, stmt: Select[T]) -> Select[T]:
+        return stmt if self.owner_id is None else stmt.where(Resume.owner_id == self.owner_id)
 
     async def create(
         self,
@@ -23,6 +31,7 @@ class ResumeRepository:
         raw_text: str,
     ) -> Resume:
         resume = Resume(
+            owner_id=self.owner_id,
             original_filename=original_filename,
             file_sha256=file_sha256,
             file_size_bytes=file_size_bytes,
@@ -35,11 +44,12 @@ class ResumeRepository:
         return resume
 
     async def get(self, resume_id: uuid.UUID) -> Resume | None:
-        return await self.session.get(Resume, resume_id)
+        stmt = self._scoped(select(Resume).where(Resume.id == resume_id))
+        return (await self.session.scalars(stmt)).first()
 
     async def get_parsed_by_sha256(self, file_sha256: str) -> Resume | None:
         """Most recent successfully parsed resume with this file hash (for dedupe)."""
-        stmt = (
+        stmt = self._scoped(
             select(Resume)
             .where(Resume.file_sha256 == file_sha256, Resume.status == ResumeStatus.PARSED)
             .order_by(Resume.created_at.desc())
@@ -48,8 +58,10 @@ class ResumeRepository:
         return (await self.session.scalars(stmt)).first()
 
     async def list_paginated(self, *, limit: int, offset: int) -> tuple[list[Resume], int]:
-        total = await self.session.scalar(select(func.count()).select_from(Resume)) or 0
-        stmt = select(Resume).order_by(Resume.created_at.desc()).limit(limit).offset(offset)
+        total = await self.session.scalar(self._scoped(select(func.count(Resume.id)))) or 0
+        stmt = self._scoped(
+            select(Resume).order_by(Resume.created_at.desc()).limit(limit).offset(offset)
+        )
         items = list((await self.session.scalars(stmt)).all())
         return items, total
 

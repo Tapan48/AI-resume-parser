@@ -26,8 +26,10 @@ Read files in dependency order: things that depend on nothing first, things that
 | 14 | `app/main.py`, `app/core/limits.py` | App factory, lifespan, middleware order | 15 min |
 | 15 | `tests/conftest.py`, `tests/fakes.py` | How tests get a real DB and a fake LLM | 20 min |
 | 16 | `app/web/app.js` (+ `index.html`, `styles.css`) | How the UI calls the API with `fetch`, shows the error envelope, and renders untrusted text safely (`textContent`, CSP in `main.py`) | 20 min |
+| 17 | `app/core/security.py`, `app/api/deps.py` (`get_current_user`) | Argon2 hashing, JWTs, and how one dependency protects every route | 20 min |
+| 18 | `app/services/access_service.py`, `access_emails.py`, `mailer.py` | The request-access flow, invitation tokens, and email delivery with retries | 30 min |
 
-Total: about 4–5 hours spread over 2–3 sittings.
+Total: about 5–6 hours spread over 2–3 sittings.
 
 ---
 
@@ -80,6 +82,16 @@ Total: about 4–5 hours spread over 2–3 sittings.
 
 **Error envelope + error codes.** Clients branch on a stable `code` (`ENCRYPTED_PDF`), not on message text. The `request_id` connects a user's bug report to the exact log lines.
 
+**Password hashing (Argon2).** A slow, salted hash: checking one guess takes real CPU time, so a leaked database can't be brute-forced cheaply. Unknown emails are checked against a dummy hash too, so the response time doesn't reveal which emails have accounts. Hashing runs in a thread pool so it doesn't block the event loop.
+
+**JWT bearer tokens.** After sign-in the server returns a signed token holding the user id and an expiry. The browser sends it as `Authorization: Bearer ...`; the server checks the signature with `JWT_SECRET`, so it needs no session table. The trade-off: a token stays valid until it expires.
+
+**Invitation tokens (HMAC).** The emailed token is `HMAC(JWT_SECRET, request id + version)`. The database stores only its SHA-256, so someone reading the database still can't register. Re-deriving it means retries never need the plain token, and a new version (each approval) kills old links.
+
+**Not revealing who has an account.** "Request access" gives the same answer for every email, and login says "incorrect email or password" without saying which part was wrong.
+
+**Work after the response (`BackgroundTasks`).** The email is saved as a row, the response is sent, then FastAPI runs the send. The row's status (`sending` → `sent` / `retrying` / `failed`) makes the work visible and retryable, which is the same idea Celery gives rag_app, without a broker.
+
 **Prompt versioning.** Each stored result records `prompt_version`. When you change a prompt you bump the version, so you can always tell which prompt produced which result.
 
 ---
@@ -126,10 +138,22 @@ Total: about 4–5 hours spread over 2–3 sittings.
     Move AI calls to a background queue (arq/Celery) and return `202` + status polling; run several API replicas behind a load balancer (stateless app); run migrations as a separate deploy step; add caching keyed by file hash plus prompt version.
 
 14. **What would you improve next?**
-    OCR, a background job queue, authentication, an evaluation set to measure parsing accuracy per prompt version, and batch matching of one JD against many resumes.
+    OCR, a background job queue, revocable sessions and password reset, an evaluation set to measure parsing accuracy per prompt version, and batch matching of one JD against many resumes.
 
 15. **Why are failed parses stored at all?**
     So the client gets both the error *and* an ID to retry with, failures are auditable, and no work (extraction) is lost.
+
+16. **How do you stop one user from reading another user's resume?**
+    Repositories are created with the signed-in user's id and add `owner_id = :id` to every query (matches go through their resume). Someone else's id gives 404, the same as an id that doesn't exist, so ids can't be probed. `test_ownership.py` checks every endpoint.
+
+17. **Why is the invitation token not stored?**
+    Only its SHA-256 is. The token is re-derived with an HMAC when the email is (re)sent, so the plain token never sits in the database or the logs. A database leak can't be turned into an account.
+
+18. **What happens if Gmail is down when someone requests access?**
+    The request and an `access_emails` row are saved first. The background send retries (3 attempts with waits); if it still fails the row says `failed` and why, and the admin presses Retry. Wrong credentials fail at once without retrying, since retrying can't help.
+
+19. **Why does the 401 response have a `WWW-Authenticate: Bearer` header?**
+    The HTTP spec says a 401 must tell the client how to authenticate; it also makes Swagger's Authorize flow behave.
 
 ---
 
@@ -143,7 +167,8 @@ Each one is small; run `uv run pytest` after each to check yourself.
 4. **Data:** add a `language` field (e.g. `"en"`) to `ParsedResume`. Notice what has to change: schema, prompt version bump, tests. Do you need a migration? (Hint: where is `parsed_data` stored?)
 5. **Scoring:** make the required/preferred/duty weights (`REQUIRED_WEIGHT`, `PREFERRED_WEIGHT`, `RESPONSIBILITY_WEIGHT`) configurable via settings. Update the unit tests in `test_job_matcher.py`.
 6. **Stretch:** support `.docx` uploads with `python-docx`. Decide how to restructure `pdf_extractor.py` so both formats share the validation flow.
-7. **Stretch:** move resume parsing to a background task and return `202 Accepted`; clients poll `GET /resumes/{id}` until the status leaves `pending`.
+7. **Auth:** add `POST /auth/password` to change your own password (current + new). Which errors should it return? Add tests.
+8. **Stretch:** move resume parsing to a background task and return `202 Accepted`; clients poll `GET /resumes/{id}` until the status leaves `pending`.
 
 ---
 
@@ -156,6 +181,7 @@ uv run pytest tests/unit/test_job_matcher.py -q   # one file
 uv run pytest --cov=app                      # with coverage
 uv run alembic revision --autogenerate -m "describe change"   # new migration
 uv run alembic upgrade head                  # apply migrations
+uv run python -m app.cli create-admin --email you@example.com   # owner account
 uv run ruff check . && uv run mypy app       # lint + types
 docker compose up --build                    # everything in containers
 ```

@@ -24,6 +24,7 @@ class AppError(Exception):
     code: ClassVar[str] = "INTERNAL_ERROR"
     status_code: ClassVar[int] = status.HTTP_500_INTERNAL_SERVER_ERROR
     default_message: ClassVar[str] = "An unexpected error occurred."
+    headers: ClassVar[dict[str, str] | None] = None
 
     def __init__(self, message: str | None = None, details: dict[str, Any] | None = None) -> None:
         self.message = message or self.default_message
@@ -112,6 +113,72 @@ class ResumeNotParsedError(AppError):
     default_message = "The resume has not been parsed successfully yet."
 
 
+# --- Accounts and access -------------------------------------------------------------------
+
+
+class NotAuthenticatedError(AppError):
+    code = "NOT_AUTHENTICATED"
+    status_code = status.HTTP_401_UNAUTHORIZED
+    default_message = "Sign in to continue."
+    headers: ClassVar[dict[str, str] | None] = {"WWW-Authenticate": "Bearer"}
+
+
+class InvalidCredentialsError(AppError):
+    code = "INVALID_CREDENTIALS"
+    status_code = status.HTTP_401_UNAUTHORIZED
+    default_message = "Incorrect email or password."
+
+
+class AdminRequiredError(AppError):
+    code = "ADMIN_REQUIRED"
+    status_code = status.HTTP_403_FORBIDDEN
+    default_message = "Administrator access required."
+
+
+class RegistrationClosedError(AppError):
+    code = "REGISTRATION_CLOSED"
+    status_code = status.HTTP_403_FORBIDDEN
+    default_message = "New accounts can't be created right now."
+
+
+class InvalidInvitationError(AppError):
+    code = "INVALID_INVITATION"
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_message = (
+        "This invitation link is invalid, expired or already used. Please request access again."
+    )
+
+
+class EmailAlreadyRegisteredError(AppError):
+    code = "EMAIL_ALREADY_REGISTERED"
+    status_code = status.HTTP_409_CONFLICT
+    default_message = "An account with this email already exists."
+
+
+class AccessRequestNotFoundError(AppError):
+    code = "ACCESS_REQUEST_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    default_message = "Access request not found."
+
+
+class EmailDeliveryNotFoundError(AppError):
+    code = "EMAIL_DELIVERY_NOT_FOUND"
+    status_code = status.HTTP_404_NOT_FOUND
+    default_message = "Email delivery not found."
+
+
+class AccessRequestConflictError(AppError):
+    code = "ACCESS_REQUEST_CONFLICT"
+    status_code = status.HTTP_409_CONFLICT
+    default_message = "This access request can't be changed in its current state."
+
+
+class RateLimitedError(AppError):
+    code = "RATE_LIMITED"
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    default_message = "Too many requests. Please try again later."
+
+
 # --- LLM errors ----------------------------------------------------------------------------
 
 
@@ -164,7 +231,9 @@ async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
     log = logger.error if exc.status_code >= 500 else logger.info
     log("app_error", extra={"error_code": exc.code, "status_code": exc.status_code})
     return JSONResponse(
-        status_code=exc.status_code, content=error_body(exc.code, exc.message, exc.details)
+        status_code=exc.status_code,
+        content=error_body(exc.code, exc.message, exc.details),
+        headers=exc.headers,
     )
 
 

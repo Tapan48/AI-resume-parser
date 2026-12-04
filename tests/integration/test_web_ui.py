@@ -62,3 +62,24 @@ async def test_ui_routes_are_not_in_api_schema(client: AsyncClient) -> None:
     paths = (await client.get("/openapi.json")).json()["paths"]
     assert "/" not in paths
     assert all(p.startswith("/api/v1") for p in paths)
+
+
+async def test_page_starts_with_every_view_hidden(client: AsyncClient) -> None:
+    """The script picks the view (sign in, invitation, admin, app), so none flashes first."""
+    html = (await client.get("/")).text
+    for view in ("auth-view", "invite-view", "admin-view", "app-view"):
+        assert f'id="{view}" hidden' in html
+
+
+async def test_ui_keeps_the_token_out_of_urls_and_cookies(client: AsyncClient) -> None:
+    script = (await client.get("/static/app.js")).text
+    assert "sessionStorage" in script
+    assert "document.cookie" not in script
+    assert "localStorage" not in script
+    assert 'history.replaceState(null, "", "/")' in script  # the invite token leaves the URL
+
+
+async def test_hidden_attribute_beats_layout_styles(client: AsyncClient) -> None:
+    """Views are toggled with `hidden`; a class setting `display` must not override it."""
+    css = (await client.get("/static/styles.css")).text
+    assert "[hidden] { display: none !important; }" in css
