@@ -2,11 +2,36 @@
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-only-insecure-jwt-secret-change-me"
+ASYNCPG_SCHEME = "postgresql+asyncpg"
+
+
+def to_asyncpg_url(url: str) -> str:
+    """Rewrite a libpq-style Postgres URL for SQLAlchemy's asyncpg driver.
+
+    Hosted Postgres (e.g. Neon on Vercel) hands out `postgres://...?sslmode=require&
+    channel_binding=require`. asyncpg takes `ssl` instead of `sslmode` and has no
+    `channel_binding` option, so both would fail at connect time. Other URLs pass through.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("postgres", "postgresql", ASYNCPG_SCHEME):
+        return url
+    params = parse_qsl(parts.query, keep_blank_values=True)
+    if parts.scheme == ASYNCPG_SCHEME and not any(
+        key in ("sslmode", "channel_binding") for key, _ in params
+    ):
+        return url
+    query = [
+        ("ssl" if key == "sslmode" else key, value)
+        for key, value in params
+        if key != "channel_binding"
+    ]
+    return urlunsplit(parts._replace(scheme=ASYNCPG_SCHEME, query=urlencode(query)))
 
 
 class Settings(BaseSettings):
@@ -20,8 +45,13 @@ class Settings(BaseSettings):
     # Empty (the default) disables CORS entirely.
     cors_origins: list[str] = Field(default_factory=list)
 
-    # Database
-    database_url: str = "postgresql+asyncpg://localhost:5432/resume_parser"
+    # Database. DATABASE_URL_UNPOOLED (set by the Neon integration on Vercel) wins when present:
+    # Neon's pooled URL goes through PgBouncer in transaction mode, which breaks asyncpg's
+    # prepared statements and per-connection settings such as statement_timeout.
+    database_url: str = Field(
+        default="postgresql+asyncpg://localhost:5432/resume_parser",
+        validation_alias=AliasChoices("DATABASE_URL_UNPOOLED", "DATABASE_URL", "database_url"),
+    )
     db_pool_size: int = Field(default=5, ge=1)
     db_statement_timeout_ms: int = Field(default=30_000, ge=1_000)
 
@@ -69,6 +99,11 @@ class Settings(BaseSettings):
     # Job description limits
     jd_min_chars: int = Field(default=50, ge=1)
     jd_max_chars: int = Field(default=20_000, ge=100)
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_asyncpg(cls, url: str) -> str:
+        return to_asyncpg_url(url)
 
     @model_validator(mode="after")
     def _check_production_settings(self) -> "Settings":
