@@ -152,7 +152,7 @@ class LLMOutputTruncatedError(LLMError):
 # --- Handlers ------------------------------------------------------------------------------
 
 
-def _envelope(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+def error_body(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "error": {"code": code, "message": message, "details": details or {}},
         "request_id": get_request_id(),
@@ -164,7 +164,7 @@ async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
     log = logger.error if exc.status_code >= 500 else logger.info
     log("app_error", extra={"error_code": exc.code, "status_code": exc.status_code})
     return JSONResponse(
-        status_code=exc.status_code, content=_envelope(exc.code, exc.message, exc.details)
+        status_code=exc.status_code, content=error_body(exc.code, exc.message, exc.details)
     )
 
 
@@ -177,7 +177,7 @@ async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content=jsonable_encoder(
-            _envelope("VALIDATION_ERROR", "The request is invalid.", {"errors": errors})
+            error_body("VALIDATION_ERROR", "The request is invalid.", {"errors": errors})
         ),
     )
 
@@ -187,7 +187,7 @@ async def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
     code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
     return JSONResponse(
         status_code=exc.status_code,
-        content=_envelope(code, str(exc.detail)),
+        content=error_body(code, str(exc.detail)),
         headers=getattr(exc, "headers", None),
     )
 
@@ -196,7 +196,7 @@ async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:
     logger.exception("unhandled_error", exc_info=exc)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content=_envelope(AppError.code, AppError.default_message),
+        content=error_body(AppError.code, AppError.default_message),
     )
 
 

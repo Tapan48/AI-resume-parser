@@ -4,10 +4,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import health, matches, resumes
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
+from app.core.limits import MULTIPART_OVERHEAD_BYTES, MaxBodySizeMiddleware
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.db.session import Database
 from app.schemas.common import ErrorResponse
@@ -39,6 +41,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         responses={500: {"model": ErrorResponse, "description": "Unexpected server error"}},
     )
     app.state.settings = settings
+    # Middleware added last runs first: request context wraps everything, then CORS, then
+    # the body-size guard.
+    app.add_middleware(
+        MaxBodySizeMiddleware,
+        max_body_bytes=settings.max_upload_bytes + MULTIPART_OVERHEAD_BYTES,
+    )
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Content-Type", "X-Request-ID"],
+            expose_headers=["X-Request-ID"],
+        )
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)
 
