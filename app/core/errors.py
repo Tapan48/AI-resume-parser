@@ -85,6 +85,12 @@ class NoExtractableTextError(AppError):
     )
 
 
+class InvalidJobDescriptionError(AppError):
+    code = "INVALID_JOB_DESCRIPTION"
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    default_message = "The job description is too short or too long."
+
+
 # --- Resource errors -----------------------------------------------------------------------
 
 
