@@ -1,6 +1,7 @@
 """Test doubles and sample data."""
 
 from collections import deque
+from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
@@ -9,6 +10,26 @@ from app.schemas.match import ExperienceAssessment, MatchLLMOutput, RequirementA
 from app.schemas.resume import Contact, Education, Experience, ParsedResume, Project, Skill
 
 T = TypeVar("T", bound=BaseModel)
+
+
+@dataclass(frozen=True)
+class SentEmail:
+    to: str
+    subject: str
+    body: str
+
+
+class FakeMailer:
+    """Records emails instead of sending them. Queue exceptions in `failures` to fail sends."""
+
+    def __init__(self) -> None:
+        self.sent: list[SentEmail] = []
+        self.failures: deque[BaseException] = deque()
+
+    async def send(self, *, to: str, subject: str, body: str) -> None:
+        if self.failures:
+            raise self.failures.popleft()
+        self.sent.append(SentEmail(to=to, subject=subject, body=body))
 
 
 class FakeLLMClient:

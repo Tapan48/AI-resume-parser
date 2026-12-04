@@ -51,6 +51,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* `hidden` must win over classes that set display (e.g. .layout is a grid). */
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -95,6 +97,37 @@ button, input, textarea { font: inherit; color: inherit; }
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
 }
 .topnav a:hover { border-color: var(--accent); }
+.topnav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topnav button.ghost { border-radius: 999px; padding: 7px 14px; font-weight: 500; background: var(--surface); }
+.whoami { color: var(--muted); font-size: 0.9rem; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Sign in / invitation / admin ------------------------------------------------------- */
+
+.auth-layout { max-width: 440px; margin: 0 auto; padding: 32px 24px; }
+.admin-layout { max-width: 1180px; margin: 0 auto; padding: 16px 24px 32px; }
+.form-intro { margin-bottom: 14px; font-size: 0.92rem; }
+button.full { width: 100%; }
+#auth-status:not(:empty), #invite-status:not(:empty), #admin-status:not(:empty) { margin-top: 14px; }
+#invite-status:not(:empty) { margin: 0 0 14px; }
+.admin-head { justify-content: space-between; flex-wrap: wrap; }
+select {
+  font: inherit; color: inherit; padding: 8px 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: var(--surface);
+}
+.admin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.admin-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 14px;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.admin-item > .form-actions { align-items: center; }
+@media (max-width: 640px) { .admin-item { grid-template-columns: minmax(0, 1fr); } }
+.admin-item .item-text { gap: 2px; }
+.deliveries { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 0.82rem; color: var(--muted); align-items: center; }
+.deliveries .bad { color: var(--bad); display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.delivery-error { flex-basis: 100%; color: var(--muted); }
+.deliveries button.small { color: var(--text); }
+.pill.approved, .pill.registered, .pill.sent { background: var(--good-soft); color: var(--good); }
+.pill.rejected, .pill.cancelled { background: var(--surface-2); color: var(--muted); }
 
 /* ---- Layout ----------------------------------------------------------------------------- */
 

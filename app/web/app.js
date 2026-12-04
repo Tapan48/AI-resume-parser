@@ -31,7 +31,7 @@ const SKILL_GROUPS = {
   other: "Other",
 };
 
-const state = { resume: null, busy: false, matchId: null };
+const state = { resume: null, busy: false, matchId: null, user: null, mode: "approval", wantAdmin: false, inviteToken: null, adminRefresh: null };
 
 // ---- DOM helpers ---------------------------------------------------------------------------
 
@@ -86,9 +86,12 @@ class ApiError extends Error {
 }
 
 async function api(path, options = {}) {
+  const token = getToken();
+  const headers = { ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
   let response;
   try {
-    response = await fetch(API + path, options);
+    response = await fetch(API + path, { ...options, headers });
   } catch {
     throw new ApiError(0, { error: { message: "Could not reach the server. Is it running?" } });
   }
@@ -101,7 +104,14 @@ async function api(path, options = {}) {
       body = null;
     }
   }
-  if (!response.ok) throw new ApiError(response.status, body);
+  if (!response.ok) {
+    const err = new ApiError(response.status, body);
+    // A rejected token means the session is over (expired, or the account is gone).
+    if (response.status === 401 && token && path !== "/auth/login") {
+      signOut(errorNotice(err));
+    }
+    throw err;
+  }
   return { status: response.status, body };
 }
 
@@ -596,6 +606,277 @@ function requirement(item, kind) {
   );
 }
 
+// ---- Accounts ------------------------------------------------------------------------------
+//
+// The bearer token lives in sessionStorage: it survives a reload but not closing the tab, and
+// it is never put in a cookie (so no CSRF) or in the URL.
+
+const TOKEN_KEY = "resume-parser-token";
+const VIEWS = ["auth", "invite", "admin", "app"];
+
+function getToken() {
+  return sessionStorage.getItem(TOKEN_KEY);
+}
+
+function showView(name) {
+  for (const view of VIEWS) $(`${view}-view`).hidden = view !== name;
+  const signedIn = Boolean(state.user);
+  $("whoami").hidden = !signedIn;
+  $("signout-btn").hidden = !signedIn;
+  $("admin-btn").hidden = !(signedIn && state.user.is_admin && name !== "admin");
+}
+
+function selectAuthTab(name) {
+  for (const tab of ["signin", "join"]) {
+    const selected = tab === name;
+    $(`tab-${tab}`).setAttribute("aria-selected", String(selected));
+    $(`tab-${tab}`).tabIndex = selected ? 0 : -1;
+    $(`pane-${tab}`).hidden = !selected;
+  }
+  fill($("auth-status"));
+}
+
+async function showSignIn(message) {
+  showView("auth");
+  selectAuthTab("signin");
+  if (message) fill($("auth-status"), message);
+  try {
+    const { body } = await api("/auth/config");
+    state.mode = body.registration_mode;
+  } catch {
+    state.mode = "approval";
+  }
+  // "approval": ask the owner; "open": sign up directly; "closed": sign in only.
+  $("tab-join").hidden = state.mode === "closed";
+  $("tab-join").textContent = state.mode === "open" ? "Create account" : "Request access";
+  $("request-form").hidden = state.mode !== "approval";
+  $("open-register-form").hidden = state.mode !== "open";
+}
+
+async function enterApp(token) {
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  try {
+    const { body } = await api("/auth/me");
+    state.user = body;
+  } catch (err) {
+    if (err.status !== 401) showSignIn(errorNotice(err));
+    return;
+  }
+  $("whoami").textContent = state.user.email;
+  $("whoami").title = state.user.email;
+  if (state.wantAdmin && state.user.is_admin) showAdmin();
+  else showView("app");
+  state.wantAdmin = false;
+}
+
+function signOut(message) {
+  sessionStorage.removeItem(TOKEN_KEY);
+  state.user = null;
+  // Don't leave the previous user's data on screen.
+  clearResume();
+  fill($("resume-status"));
+  fill($("match-status"));
+  fill($("saved-list"));
+  fill($("admin-list"));
+  $("job-title").value = "";
+  $("job-desc").value = "";
+  selectTab("upload");
+  if (location.hash) history.replaceState(null, "", "/");
+  showSignIn(message);
+}
+
+async function submitForm(event, button, work) {
+  event.preventDefault();
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await work();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function signIn(event) {
+  const button = event.target.querySelector("button[type=submit]");
+  return submitForm(event, button, async () => {
+    fill($("auth-status"), loadingNotice("Signing in…"));
+    try {
+      const { body } = await api("/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("signin-email").value, password: $("signin-password").value }),
+      });
+      $("signin-password").value = "";
+      fill($("auth-status"));
+      await enterApp(body.access_token);
+    } catch (err) {
+      fill($("auth-status"), errorNotice(err));
+    }
+  });
+}
+
+function requestAccess(event) {
+  const button = event.target.querySelector("button[type=submit]");
+  return submitForm(event, button, async () => {
+    fill($("auth-status"), loadingNotice("Sending your request…"));
+    try {
+      const { body } = await api("/auth/access-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("request-email").value }),
+      });
+      fill($("auth-status"), successNotice(body.message));
+      $("request-email").value = "";
+    } catch (err) {
+      fill($("auth-status"), errorNotice(err));
+    }
+  });
+}
+
+function registerOpen(event) {
+  const button = event.target.querySelector("button[type=submit]");
+  return submitForm(event, button, async () => {
+    fill($("auth-status"), loadingNotice("Creating your account…"));
+    try {
+      const { body } = await api("/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("open-email").value, password: $("open-password").value }),
+      });
+      $("open-password").value = "";
+      fill($("auth-status"));
+      await enterApp(body.access_token);
+    } catch (err) {
+      fill($("auth-status"), errorNotice(err));
+    }
+  });
+}
+
+async function showInvite(token) {
+  state.inviteToken = token;
+  // Take the token out of the address bar (and browser history) right away.
+  history.replaceState(null, "", "/");
+  showView("invite");
+  $("invite-form").hidden = true;
+  fill($("invite-status"), loadingNotice("Checking your invitation…"));
+  try {
+    const { body } = await api("/auth/invitations/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    $("invite-email").value = body.email;
+    fill($("invite-status"), el("p", { class: "muted" }, `Invitation for ${body.email}. The link works until ${formatDate(body.expires_at)}.`));
+    $("invite-form").hidden = false;
+    $("invite-password").focus();
+  } catch (err) {
+    const back = el("button", { type: "button", class: "small", onclick: () => showSignIn() }, "Go to sign in");
+    fill($("invite-status"), errorNotice(err, back));
+  }
+}
+
+function registerInvited(event) {
+  const button = event.target.querySelector("button[type=submit]");
+  return submitForm(event, button, async () => {
+    const password = $("invite-password").value;
+    if (password !== $("invite-confirm").value) {
+      fill($("invite-status"), errorNotice(new ApiError(0, { error: { code: "PASSWORD_MISMATCH", message: "The passwords don't match." } })));
+      return;
+    }
+    fill($("invite-status"), loadingNotice("Creating your account…"));
+    try {
+      const { body } = await api("/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("invite-email").value, password, token: state.inviteToken }),
+      });
+      state.inviteToken = null;
+      $("invite-password").value = "";
+      $("invite-confirm").value = "";
+      await enterApp(body.access_token);
+    } catch (err) {
+      fill($("invite-status"), errorNotice(err));
+    }
+  });
+}
+
+// ---- Admin: access requests ----------------------------------------------------------------
+
+const REQUEST_STATUS = { pending: "waiting", approved: "invited", rejected: "rejected", registered: "registered" };
+const EMAIL_KIND = { notification: "Email to you", invitation: "Invitation" };
+const IN_FLIGHT = new Set(["pending", "sending", "retrying"]);
+
+function showAdmin() {
+  showView("admin");
+  loadAdmin();
+}
+
+async function loadAdmin() {
+  const filter = $("admin-filter").value;
+  fill($("admin-status"), loadingNotice("Loading requests…"));
+  try {
+    const { body } = await api(`/admin/access-requests?limit=200${filter ? `&status=${filter}` : ""}`);
+    fill($("admin-status"));
+    $("admin-empty").hidden = body.items.length > 0;
+    fill($("admin-list"), body.items.map(adminItem));
+    // Emails are sent just after the response; look again shortly to show how it went.
+    const sending = body.items.some((r) => r.deliveries.some((d) => IN_FLIGHT.has(d.status)));
+    clearTimeout(state.adminRefresh);
+    if (sending) state.adminRefresh = setTimeout(() => !$("admin-view").hidden && loadAdmin(), 3000);
+  } catch (err) {
+    fill($("admin-status"), errorNotice(err));
+  }
+}
+
+function adminItem(request) {
+  const actions = [];
+  if (request.status !== "registered") {
+    const label = request.status === "approved" ? "Resend invitation" : "Approve";
+    actions.push(el("button", { type: "button", class: "small", onclick: () => adminAction(`/admin/access-requests/${request.id}/approve`) }, label));
+  }
+  if (request.status === "pending" || request.status === "approved") {
+    actions.push(el("button", { type: "button", class: "small", onclick: () => adminAction(`/admin/access-requests/${request.id}/reject`) }, "Reject"));
+  }
+  const latest = {};
+  for (const d of request.deliveries) latest[d.kind] = d; // oldest first, so the last one wins
+  // Retry only while the email still matters (the server refuses it otherwise).
+  const stillWanted = { notification: request.status === "pending", invitation: request.status === "approved" };
+  const deliveries = Object.values(latest).map((d) => {
+    const failed = d.status === "failed" && stillWanted[d.kind];
+    return el(
+      "span",
+      { class: failed ? "bad" : null },
+      `${EMAIL_KIND[d.kind]}: ${d.status}${d.attempts > 1 ? ` (${d.attempts} tries)` : ""}`,
+      failed && d.error && el("span", { class: "delivery-error" }, d.error),
+      failed && el("button", { type: "button", class: "small", onclick: () => adminAction(`/admin/access-emails/${d.id}/retry`) }, "Retry"),
+    );
+  });
+  return el(
+    "li",
+    { class: "admin-item" },
+    el(
+      "div",
+      { class: "item-text" },
+      el("span", { class: "item-title" }, request.email),
+      el("span", { class: "item-sub" }, `Asked ${formatDate(request.created_at)}${request.expires_at && request.status === "approved" ? ` · link valid until ${formatDate(request.expires_at)}` : ""}`),
+      deliveries.length > 0 && el("div", { class: "deliveries" }, deliveries),
+    ),
+    el("div", { class: "form-actions" }, el("span", { class: `pill ${request.status}` }, REQUEST_STATUS[request.status]), actions),
+  );
+}
+
+async function adminAction(path) {
+  document.querySelectorAll("#admin-list button").forEach((b) => (b.disabled = true));
+  try {
+    await api(path, { method: "POST" });
+  } catch (err) {
+    fill($("admin-status"), errorNotice(err));
+    document.querySelectorAll("#admin-list button").forEach((b) => (b.disabled = false));
+    return;
+  }
+  await loadAdmin();
+}
+
 // ---- Wiring --------------------------------------------------------------------------------
 
 function init() {
@@ -632,6 +913,33 @@ function init() {
   });
   $("match-form").addEventListener("submit", submitMatch);
   updateMatchButton();
+
+  // Accounts
+  $("tab-signin").addEventListener("click", () => selectAuthTab("signin"));
+  $("tab-join").addEventListener("click", () => selectAuthTab("join"));
+  $("signin-form").addEventListener("submit", signIn);
+  $("request-form").addEventListener("submit", requestAccess);
+  $("open-register-form").addEventListener("submit", registerOpen);
+  $("invite-form").addEventListener("submit", registerInvited);
+  $("signout-btn").addEventListener("click", () => signOut());
+  $("admin-btn").addEventListener("click", showAdmin);
+  $("admin-back").addEventListener("click", () => showView("app"));
+  $("admin-refresh").addEventListener("click", loadAdmin);
+  $("admin-filter").addEventListener("change", loadAdmin);
+
+  route();
+  window.addEventListener("hashchange", route);
+}
+
+// Where to go: an invitation link, the admin panel, an existing session, or sign in.
+function route() {
+  const invite = location.hash.match(/^#invite=([0-9a-f]{64})$/);
+  state.wantAdmin = location.hash === "#admin";
+  if (invite) showInvite(invite[1]);
+  else if (state.user && state.wantAdmin && state.user.is_admin) showAdmin();
+  else if (state.user) showView("app");
+  else if (getToken()) enterApp();
+  else showSignIn();
 }
 
 document.addEventListener("DOMContentLoaded", init);

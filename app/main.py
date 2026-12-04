@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.v1 import health, matches, resumes
+from app.api.v1 import admin, auth, health, matches, resumes
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.limits import MULTIPART_OVERHEAD_BYTES, MaxBodySizeMiddleware
@@ -17,6 +17,7 @@ from app.core.logging import RequestContextMiddleware, configure_logging
 from app.db.session import Database
 from app.schemas.common import ErrorResponse
 from app.services.llm_client import create_llm_client
+from app.services.mailer import SmtpMailer
 
 API_PREFIX = "/api/v1"
 WEB_DIR = Path(__file__).parent / "web"
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db = Database(settings)
         app.state.llm = create_llm_client(settings)
+        app.state.mailer = SmtpMailer(settings)
         try:
             yield
         finally:
@@ -69,7 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=settings.cors_origins,
             allow_methods=["GET", "POST", "DELETE"],
-            allow_headers=["Content-Type", "X-Request-ID"],
+            allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
             expose_headers=["X-Request-ID"],
         )
     app.add_middleware(RequestContextMiddleware)
@@ -77,6 +79,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = APIRouter(prefix=API_PREFIX)
     api.include_router(health.router)
+    api.include_router(auth.router)
+    api.include_router(admin.router)
     api.include_router(resumes.router)
     api.include_router(matches.router)
     app.include_router(api)

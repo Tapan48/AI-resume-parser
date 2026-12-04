@@ -1,5 +1,6 @@
 # Runs the API and PostgreSQL. Values come from your shell or a .env file next to this one.
-#   docker compose up --build        then open http://localhost:8000/docs
+#   docker compose up --build        then open http://localhost:8000
+#   docker compose exec api python -m app.cli create-admin --email you@example.com
 services:
   db:
     image: postgres:16-alpine
@@ -28,6 +29,15 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-terra}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      # Accounts and access-request emails
+      JWT_SECRET: ${JWT_SECRET:-}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-approval}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ACCESS_NOTIFICATION_EMAIL: ${ACCESS_NOTIFICATION_EMAIL:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8000}
     ports:
       - "8000:8000"
     depends_on:

@@ -22,9 +22,11 @@ logger = logging.getLogger(__name__)
 
 
 class ResumeService:
-    def __init__(self, session: AsyncSession, parser: ResumeParser, settings: Settings) -> None:
+    def __init__(
+        self, session: AsyncSession, parser: ResumeParser, settings: Settings, owner_id: uuid.UUID
+    ) -> None:
         self.session = session
-        self.repo = ResumeRepository(session)
+        self.repo = ResumeRepository(session, owner_id)
         self.parser = parser
         self.settings = settings
         self.extractor = PdfExtractor(
@@ -34,7 +36,7 @@ class ResumeService:
         )
 
     async def upload(self, file: UploadFile) -> tuple[Resume, bool]:
-        """Returns (resume, created). An identical, already-parsed file is returned as-is."""
+        """Returns (resume, created). The same user's identical, already-parsed file is returned."""
         data = await read_upload(file, self.settings.max_upload_bytes)
         validate_pdf_type(file.content_type, data)
         document = await run_in_threadpool(self.extractor.extract, data)
