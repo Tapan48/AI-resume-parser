@@ -14,7 +14,7 @@ A FastAPI backend that turns PDF resumes into structured data with an LLM (Claud
 - **Match against a job description** → matching skills, missing skills and relevant experience, each with **verbatim evidence quotes** from the resume and the JD that the server checks really exist.
 - **Explainable 0–100 score**: 80% weight on required skills, 20% on preferred, with a breakdown.
 - **Production-minded:** consistent error envelope with request IDs, JSON logs, failed AI calls stored and retryable, SHA-256 dedupe (no repeat LLM cost), prompt versioning, prompt-injection guards, no DB transaction held open during LLM calls.
-- **Tested:** 132 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
+- **Tested:** 136 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
 
 ## Architecture
 
@@ -75,7 +75,8 @@ All settings come from environment variables (or `.env`). See [`.env.example`](.
 | `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` | `5` / `10` | Upload limits |
 | `MIN_TEXT_CHARS` / `MAX_TEXT_CHARS` | `100` / `50000` | Below min → likely scanned PDF; above max → rejected |
 | `JD_MIN_CHARS` / `JD_MAX_CHARS` | `50` / `20000` | Job description length bounds |
-| `LOG_LEVEL` / `ENVIRONMENT` | `INFO` / `development` | |
+| `CORS_ORIGINS` | `[]` | JSON list of allowed browser origins; empty disables CORS |
+| `LOG_LEVEL` / `ENVIRONMENT` | `INFO` / `development` | `production` refuses to start without `ANTHROPIC_API_KEY` |
 
 ## API
 
@@ -176,7 +177,7 @@ Every error uses one envelope; `request_id` matches the `X-Request-ID` response 
 ## Testing
 
 ```bash
-uv run pytest --cov=app            # 132 tests, real Postgres (TEST_DATABASE_URL), fake LLM
+uv run pytest --cov=app            # 136 tests, real Postgres (TEST_DATABASE_URL), fake LLM
 uv run pytest -m llm               # opt-in: one live test against the real API (needs ANTHROPIC_API_KEY)
 uv run ruff check . && uv run ruff format --check . && uv run mypy app
 ```
@@ -185,6 +186,10 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy app
 - `tests/fakes.py` provides `FakeLLMClient` (queue results or exceptions) and sample data.
 - `tests/integration/test_migrations.py` migrates a throwaway database and runs `alembic check` to catch drift between models and migrations.
 - CI (`.github/workflows/ci.yml`) runs lint, types, tests with an 85% coverage gate, and gitleaks on every PR.
+
+## Learning the codebase
+
+[LEARNING.md](LEARNING.md) has a reading order, step-by-step request walkthroughs, key concepts, likely interview questions, and hands-on exercises.
 
 ## Project structure
 
@@ -202,6 +207,8 @@ tests/                   # unit/, integration/, live/ (opt-in)
 ```
 
 ## Design decisions
+
+- **Oversized bodies are refused before they're read**: Starlette spools multipart uploads to disk before the route runs, so `MaxBodySizeMiddleware` checks `Content-Length` first; the route-level streaming check still covers chunked uploads.
 
 - **`messages.create` + local validation instead of `messages.parse`**: `parse` validates inside the call, so a refusal or truncated reply would surface as a generic validation error before `stop_reason` could be checked.
 - **Commit before calling the LLM**: AI calls can take many seconds; holding a DB transaction open that long wastes connections.

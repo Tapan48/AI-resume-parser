@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     app_name: str = "Resume Parser AI"
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
+    # Browser origins allowed to call the API, e.g. CORS_ORIGINS='["https://app.example.com"]'.
+    # Empty (the default) disables CORS entirely.
+    cors_origins: list[str] = Field(default_factory=list)
 
     # Database
     database_url: str = "postgresql+asyncpg://localhost:5432/resume_parser"
@@ -39,6 +42,13 @@ class Settings(BaseSettings):
     # Job description limits
     jd_min_chars: int = Field(default=50, ge=1)
     jd_max_chars: int = Field(default=20_000, ge=100)
+
+    @model_validator(mode="after")
+    def _check_production_settings(self) -> "Settings":
+        """Fail at startup, not on the first request, when production config is incomplete."""
+        if self.environment == "production" and not self.anthropic_api_key:
+            raise ValueError("ANTHROPIC_API_KEY must be set when ENVIRONMENT=production")
+        return self
 
     @property
     def max_upload_bytes(self) -> int:
