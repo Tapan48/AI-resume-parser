@@ -13,7 +13,7 @@ from app.core.limits import MULTIPART_OVERHEAD_BYTES, MaxBodySizeMiddleware
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.db.session import Database
 from app.schemas.common import ErrorResponse
-from app.services.llm_client import AnthropicLLMClient
+from app.services.llm_client import create_llm_client
 
 API_PREFIX = "/api/v1"
 
@@ -25,7 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db = Database(settings)
-        app.state.llm = AnthropicLLMClient(settings)
+        app.state.llm = create_llm_client(settings)
         try:
             yield
         finally:

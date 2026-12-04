@@ -87,7 +87,7 @@ async def test_returns_validated_output_and_sends_expected_request() -> None:
 
 
 async def test_fallback_can_be_disabled() -> None:
-    client, sdk = _client(_response(_text('{"value": 1}')), llm_refusal_fallback=False)
+    client, sdk = _client(_response(_text('{"value": 1}')), anthropic_refusal_fallback=False)
     await _generate(client)
     assert "fallbacks" not in sdk.calls[0]
     assert "betas" not in sdk.calls[0]

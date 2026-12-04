@@ -1,10 +1,10 @@
 # Resume Parser AI
 
-A FastAPI backend that turns PDF resumes into structured data with an LLM (Claude) and scores them against job descriptions, with **every matching claim backed by a verified quote** and a **score computed in code**, not by the model.
+A FastAPI backend that turns PDF resumes into structured data with an LLM (OpenAI or Claude, switchable) and scores them against job descriptions, with **every matching claim backed by a verified quote** and a **score computed in code**, not by the model.
 
 ![CI](https://github.com/Tapan48/resume-parser-ai/actions/workflows/ci.yml/badge.svg)
 
-**Stack:** Python 3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · SQLAlchemy 2 (async) · Alembic · pypdf · Anthropic SDK (`claude-opus-5-5`, structured outputs) · pytest · Docker · GitHub Actions
+**Stack:** Python 3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · SQLAlchemy 2 (async) · Alembic · pypdf · OpenAI SDK (`gpt-6.1-terra`) or Anthropic SDK (`claude-opus-5-5`) with structured outputs · pytest · Docker · GitHub Actions
 
 ---
 
@@ -14,7 +14,7 @@ A FastAPI backend that turns PDF resumes into structured data with an LLM (Claud
 - **Match against a job description** → matching skills, missing skills and relevant experience, each with **verbatim evidence quotes** from the resume and the JD that the server checks really exist.
 - **Explainable 0–100 score**: 80% weight on required skills, 20% on preferred, with a breakdown.
 - **Production-minded:** consistent error envelope with request IDs, JSON logs, failed AI calls stored and retryable, SHA-256 dedupe (no repeat LLM cost), prompt versioning, prompt-injection guards, no DB transaction held open during LLM calls.
-- **Tested:** 136 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
+- **Tested:** 155 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
 
 ## Architecture
 
@@ -33,12 +33,12 @@ flowchart LR
     M --> DB
 ```
 
-Layers: **routes** (HTTP only) → **services** (use cases, transaction boundaries) → **repositories** (SQL) and **LLM client** (an interface; the Anthropic implementation is swappable and faked in tests).
+Layers: **routes** (HTTP only) → **services** (use cases, transaction boundaries) → **repositories** (SQL) and **LLM client** (an interface with OpenAI and Anthropic implementations chosen by `LLM_PROVIDER`, and a fake in tests).
 
 ## Quick start (Docker)
 
 ```bash
-cp .env.example .env            # then set ANTHROPIC_API_KEY
+cp .env.example .env            # then set OPENAI_API_KEY (or LLM_PROVIDER=anthropic + ANTHROPIC_API_KEY)
 docker compose up --build
 ```
 
@@ -55,7 +55,7 @@ Requires [uv](https://docs.astral.sh/uv/) and PostgreSQL.
 ```bash
 uv sync                                   # installs Python 3.12 deps (+ dev tools)
 createdb resume_parser && createdb resume_parser_test
-cp .env.example .env                      # set DATABASE_URL / ANTHROPIC_API_KEY
+cp .env.example .env                      # set DATABASE_URL and your provider's API key
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
@@ -67,16 +67,17 @@ All settings come from environment variables (or `.env`). See [`.env.example`](.
 | Variable | Default | Purpose |
 |---|---|---|
 | `DATABASE_URL` | `postgresql+asyncpg://localhost:5432/resume_parser` | Async SQLAlchemy URL |
-| `ANTHROPIC_API_KEY` | – | Claude API key. Missing → AI endpoints return 503 |
-| `LLM_MODEL` | `claude-opus-5-5` | Model ID |
-| `LLM_EFFORT` | `medium` | `low` … `max`: reasoning depth vs. cost/latency |
+| `LLM_PROVIDER` | `openai` | `openai` or `anthropic` |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | – / `gpt-6.1-terra` | Used when `LLM_PROVIDER=openai` |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | – / `claude-opus-5-5` | Used when `LLM_PROVIDER=anthropic` |
+| `ANTHROPIC_EFFORT` | `medium` | Claude only: `low` … `max`, reasoning depth vs. cost/latency |
+| `ANTHROPIC_REFUSAL_FALLBACK` | `true` | Claude only: if the model declines, the API retries on a fallback model |
 | `LLM_MAX_TOKENS` / `LLM_TIMEOUT_SECONDS` / `LLM_MAX_RETRIES` | `16000` / `120` / `2` | Output cap, request timeout, SDK retries on 429/5xx |
-| `LLM_REFUSAL_FALLBACK` | `true` | If the model declines, the API retries on a fallback model |
 | `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` | `5` / `10` | Upload limits |
 | `MIN_TEXT_CHARS` / `MAX_TEXT_CHARS` | `100` / `50000` | Below min → likely scanned PDF; above max → rejected |
 | `JD_MIN_CHARS` / `JD_MAX_CHARS` | `50` / `20000` | Job description length bounds |
 | `CORS_ORIGINS` | `[]` | JSON list of allowed browser origins; empty disables CORS |
-| `LOG_LEVEL` / `ENVIRONMENT` | `INFO` / `development` | `production` refuses to start without `ANTHROPIC_API_KEY` |
+| `LOG_LEVEL` / `ENVIRONMENT` | `INFO` / `development` | `production` refuses to start without the selected provider's key |
 
 ## API
 
@@ -155,16 +156,16 @@ Every error uses one envelope; `request_id` matches the `X-Request-ID` response 
 | `VALIDATION_ERROR` | 422 | Malformed request |
 | `RESUME_NOT_FOUND` / `MATCH_NOT_FOUND` | 404 | |
 | `RESUME_NOT_PARSED` | 409 | Matching a resume whose parsing failed |
-| `LLM_UNAVAILABLE` | 503 | Timeout, network, rate limit, 5xx, or no API key |
+| `LLM_UNAVAILABLE` | 503 | Timeout, network, rate limit, 5xx, or a missing/invalid API key |
 | `LLM_REQUEST_FAILED` | 502 | API rejected the request |
 | `LLM_INVALID_RESPONSE` | 502 | Output failed schema or grounding checks after a retry |
 | `LLM_OUTPUT_TRUNCATED` | 502 | Hit the output token limit |
-| `LLM_REFUSAL` | 422 | The model declined the content |
+| `LLM_REFUSAL` | 422 | The model declined, or the provider's content filter blocked it |
 
 ## How matching stays trustworthy
 
-1. **Structured outputs.** The model must answer with JSON matching a Pydantic schema (`output_config.format`); the server validates it again and retries once on failure.
-2. **Stop reason first.** `refusal` and `max_tokens` are detected before the content is trusted.
+1. **Structured outputs.** The model must answer with JSON matching a Pydantic schema (OpenAI strict `response_format`, or Claude `output_config.format`); the result is validated against the schema and retried once on failure.
+2. **Stop reason first.** Refusals, content filtering and truncation (`length` / `max_tokens`) are detected before the content is trusted.
 3. **Grounding check.** Every requirement carries a verbatim quote from the JD and (if matched) from the resume. Quotes are normalized (case, unicode, punctuation, whitespace; `...` splits fragments) and searched in the source text:
    - JD quote not found → requirement dropped (likely invented)
    - resume quote not found → downgraded from matched to missing
@@ -177,8 +178,8 @@ Every error uses one envelope; `request_id` matches the `X-Request-ID` response 
 ## Testing
 
 ```bash
-uv run pytest --cov=app            # 136 tests, real Postgres (TEST_DATABASE_URL), fake LLM
-uv run pytest -m llm               # opt-in: one live test against the real API (needs ANTHROPIC_API_KEY)
+uv run pytest --cov=app            # 155 tests, real Postgres (TEST_DATABASE_URL), fake LLM
+uv run pytest -m llm               # opt-in: parse + match with the real API (runs for each provider whose key is set)
 uv run ruff check . && uv run ruff format --check . && uv run mypy app
 ```
 
@@ -210,7 +211,8 @@ tests/                   # unit/, integration/, live/ (opt-in)
 
 - **Oversized bodies are refused before they're read**: Starlette spools multipart uploads to disk before the route runs, so `MaxBodySizeMiddleware` checks `Content-Length` first; the route-level streaming check still covers chunked uploads.
 
-- **`messages.create` + local validation instead of `messages.parse`**: `parse` validates inside the call, so a refusal or truncated reply would surface as a generic validation error before `stop_reason` could be checked.
+- **One `LLMClient` interface, two providers**: services depend on the interface, so switching between OpenAI and Claude is a config change, and each implementation maps its SDK's errors to the same error codes.
+- **Claude: `messages.create` + local validation instead of `messages.parse`**: `parse` validates inside the call, so a refusal or truncated reply would surface as a generic validation error before `stop_reason` could be checked. OpenAI's `chat.completions.parse` raises specific errors for length/content-filter first, so it is used directly.
 - **Commit before calling the LLM**: AI calls can take many seconds; holding a DB transaction open that long wastes connections.
 - **Failed parses are stored**: the client gets the error *and* a `resume_id` to retry with `/reparse`; failed rows never satisfy dedupe.
 - **Raw PDFs are not stored**, only extracted text, which limits personal data at rest. Resume text is never logged.

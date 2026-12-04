@@ -17,7 +17,7 @@ Read files in dependency order: things that depend on nothing first, things that
 | 5 | `app/repositories/*.py` | Plain SQL access. Repositories only `flush()`, never `commit()` | 10 min |
 | 6 | `app/schemas/resume.py`, `app/schemas/match.py` | Three kinds of model: what the **LLM returns**, what we **store**, what the **API sends** | 20 min |
 | 7 | `app/services/pdf_extractor.py` | The order of validation checks and why that order | 20 min |
-| 8 | `app/services/llm_client.py` | The heart of the AI integration: request shape, stop-reason checks, error mapping | 30 min |
+| 8 | `app/services/llm_client.py` | The heart of the AI integration: one `LLMClient` interface, OpenAI and Anthropic implementations, stop-reason checks, error mapping | 40 min |
 | 9 | `app/services/prompts.py` | How prompts guard against injection and demand verbatim quotes | 10 min |
 | 10 | `app/services/resume_parser.py` | The LLM call plus deterministic clean-up | 10 min |
 | 11 | `app/services/job_matcher.py` | Grounding check and scoring: the most "interview-worthy" file | 30 min |
@@ -43,7 +43,7 @@ Total: about 4–5 hours spread over 2–3 sittings.
    3. `PdfExtractor.extract` runs **in a thread pool** (pypdf is CPU-bound and synchronous): it opens the PDF, checks encryption and page count, extracts and normalizes the text, then checks its length.
    4. **Dedupe:** if a parsed resume with the same SHA-256 exists, return it (no LLM cost).
    5. Insert a `pending` row and **commit**.
-   6. `_parse` calls `ResumeParser.parse` → `AnthropicLLMClient.generate_structured` → Claude.
+   6. `_parse` calls `ResumeParser.parse` → `generate_structured` on the configured client (`OpenAILLMClient` by default, or `AnthropicLLMClient`).
    7. On success: `mark_parsed` + commit. On an `LLMError`: `mark_failed` + commit, add `resume_id` to the error details, and re-raise.
 5. **Error handler** (`core/errors.py`) turns any raised `AppError` into the JSON envelope with the right status code.
 
@@ -63,7 +63,7 @@ Total: about 4–5 hours spread over 2–3 sittings.
 
 **Dependency injection (FastAPI `Depends`).** Routes declare what they need; FastAPI builds it per request. Payoff: tests replace the real LLM with `FakeLLMClient` in one line (`app.dependency_overrides[get_llm_client] = ...`) without touching any route code.
 
-**Protocol (structural typing).** `LLMClient` in `llm_client.py` is a `Protocol`: anything with `model`, `generate_structured` and `close` counts. `FakeLLMClient` never inherits from it, yet type-checks. This is how the code stays independent of the Anthropic SDK.
+**Protocol (structural typing).** `LLMClient` in `llm_client.py` is a `Protocol`: anything with `model`, `generate_structured` and `close` counts. `OpenAILLMClient`, `AnthropicLLMClient` and the test `FakeLLMClient` all satisfy it without inheriting from anything. That's why switching providers is one setting (`LLM_PROVIDER`) and no service code changes.
 
 **Async SQLAlchemy and greenlets.** Async SQLAlchemy runs sync ORM code inside greenlets. Two consequences you'll see in the code:
 - Lazy-loading an attribute outside an `await` fails, which is why the models set `eager_defaults=True` and the session uses `expire_on_commit=False`.
@@ -71,9 +71,9 @@ Total: about 4–5 hours spread over 2–3 sittings.
 
 **Transaction boundaries.** Repositories `flush()` (send SQL, keep the transaction open); services `commit()`. The rule: **never hold a transaction open across an LLM call**, because that call can take 10+ seconds while holding a DB connection.
 
-**Structured outputs.** `output_config.format` gives Claude a JSON Schema generated from a Pydantic model (`anthropic.transform_schema`). The model's answer is constrained to that shape, and we validate it again locally with `model_validate_json`.
+**Structured outputs.** Both providers are given a JSON Schema generated from a Pydantic model: OpenAI via `response_format=Model` in strict mode, Claude via `output_config.format`. The answer is constrained to that shape and validated again locally.
 
-**Stop reasons.** Every response says why it ended: `end_turn` (normal), `max_tokens` (cut off, so the JSON is incomplete), `refusal` (the model declined). Check this *before* trusting the content.
+**Stop reasons.** Every response says why it ended. OpenAI: `stop`, `length` (cut off), `content_filter`, or a `refusal` message. Claude: `end_turn`, `max_tokens`, `refusal`. Check this *before* trusting the content.
 
 **Grounding.** LLMs can state things that aren't in the source. Requiring verbatim quotes, then checking them in code, turns "trust the model" into "verify the model".
 
@@ -94,7 +94,7 @@ Total: about 4–5 hours spread over 2–3 sittings.
 3. **How do you stop the LLM from inventing skills?**
    Prompt rules ("only what's present"), verbatim evidence quotes, and a code-side grounding check that drops or downgrades anything unverifiable, with a retry and then an error if too much fails.
 
-4. **What happens if Claude is down?**
+4. **What happens if the LLM provider is down?**
    The SDK retries 429/5xx twice with backoff. After that, `LLM_UNAVAILABLE` (503) is returned, the resume is stored as `failed` with the error, and the client can call `/reparse` later.
 
 5. **Why check the magic bytes if you already check the content type?**
@@ -103,14 +103,14 @@ Total: about 4–5 hours spread over 2–3 sittings.
 6. **How do you handle scanned PDFs?**
    They have no text layer, so extraction yields almost nothing and we return `NO_EXTRACTABLE_TEXT`. OCR is listed as future work.
 
-7. **Why `messages.create` instead of the SDK's `messages.parse`?**
-   `parse` validates the JSON inside the call, so a refusal or truncated reply would surface as a generic validation error before we could read `stop_reason` and return the precise error.
+7. **How would you add another LLM provider?**
+   Write a class with `model`, `generate_structured` and `close` that maps the new SDK's errors to our `LLMError` codes, add it to `create_llm_client`, and add stubbed-SDK tests like `test_openai_client.py`. No service, route or schema changes. (Follow-up: why does the Claude client use `messages.create` rather than `messages.parse`? `parse` validates inside the call, hiding refusals and truncation behind a generic validation error.)
 
 8. **How is prompt injection handled?**
    User text is wrapped in tags and the system prompt says it's untrusted data; the output is schema-constrained; the model has no tools; and quotes are verified, so injected claims don't survive grounding.
 
 9. **How do you test code that calls an LLM?**
-   Three layers: (a) `FakeLLMClient` for deterministic service/API tests; (b) a stubbed SDK to test request shape and error mapping; (c) one opt-in live test (`pytest -m llm`).
+   Three layers: (a) `FakeLLMClient` for deterministic service/API tests; (b) stubbed OpenAI and Anthropic SDKs to test request shape and error mapping; (c) opt-in live tests per provider (`pytest -m llm`).
 
 10. **Why test against a real Postgres instead of SQLite?**
     JSONB, enums, check constraints and cascade deletes behave differently or don't exist in SQLite. Testing on the real engine avoids "works in tests, breaks in prod".
@@ -136,7 +136,7 @@ Total: about 4–5 hours spread over 2–3 sittings.
 
 Each one is small; run `uv run pytest` after each to check yourself.
 
-1. **Warm-up:** add a `GET /api/v1/version` endpoint returning the app version and `LLM_MODEL`. Add a test.
+1. **Warm-up:** add a `GET /api/v1/version` endpoint returning the app version and the active model (`llm.model`). Add a test.
 2. **Validation:** reject job titles longer than 120 characters with a clear error. Where does the change belong: schema, service, or route? Why?
 3. **Feature:** add a `min_score` query parameter to `GET /resumes/{id}/matches` that filters results. Touch the repository, service, route and tests.
 4. **Data:** add a `language` field (e.g. `"en"`) to `ParsedResume`. Notice what has to change: schema, prompt version bump, tests. Do you need a migration? (Hint: where is `parsed_data` stored?)
