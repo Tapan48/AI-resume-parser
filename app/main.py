@@ -9,6 +9,7 @@ from app.api.v1 import health
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
+from app.db.session import Database
 from app.schemas.common import ErrorResponse
 
 API_PREFIX = "/api/v1"
@@ -19,8 +20,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(settings.log_level)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.db = Database(settings)
+        try:
+            yield
+        finally:
+            await app.state.db.dispose()
 
     app = FastAPI(
         title=settings.app_name,
