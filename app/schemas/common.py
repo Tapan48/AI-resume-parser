@@ -16,3 +16,21 @@ class ErrorResponse(BaseModel):
 
     error: ErrorDetail
     request_id: str | None = None
+
+
+def error_responses(*status_codes: int) -> dict[int | str, dict[str, Any]]:
+    """OpenAPI `responses=` entries documenting the error envelope for the given status codes."""
+    descriptions = {
+        400: "Bad request",
+        404: "Not found",
+        409: "Conflict",
+        413: "File too large",
+        415: "Unsupported file type",
+        422: "Validation or processing error",
+        502: "Invalid response from the AI service",
+        503: "AI service unavailable",
+    }
+    return {
+        code: {"model": ErrorResponse, "description": descriptions.get(code, "Error")}
+        for code in status_codes
+    }

@@ -5,12 +5,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 
-from app.api.v1 import health
+from app.api.v1 import health, resumes
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.db.session import Database
 from app.schemas.common import ErrorResponse
+from app.services.llm_client import AnthropicLLMClient
 
 API_PREFIX = "/api/v1"
 
@@ -22,9 +23,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db = Database(settings)
+        app.state.llm = AnthropicLLMClient(settings)
         try:
             yield
         finally:
+            await app.state.llm.close()
             await app.state.db.dispose()
 
     app = FastAPI(
@@ -41,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = APIRouter(prefix=API_PREFIX)
     api.include_router(health.router)
+    api.include_router(resumes.router)
     app.include_router(api)
     return app
 
