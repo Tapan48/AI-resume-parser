@@ -25,6 +25,7 @@ Read files in dependency order: things that depend on nothing first, things that
 | 13 | `app/api/deps.py`, `app/api/v1/*.py` | Dependency injection; thin routes | 15 min |
 | 14 | `app/main.py`, `app/core/limits.py` | App factory, lifespan, middleware order | 15 min |
 | 15 | `tests/conftest.py`, `tests/fakes.py` | How tests get a real DB and a fake LLM | 20 min |
+| 16 | `app/web/app.js` (+ `index.html`, `styles.css`) | How the UI calls the API with `fetch`, shows the error envelope, and renders untrusted text safely (`textContent`, CSP in `main.py`) | 20 min |
 
 Total: about 4–5 hours spread over 2–3 sittings.
 

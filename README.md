@@ -1,10 +1,12 @@
 # Resume Parser AI
 
-A FastAPI backend that turns PDF resumes into structured data with an LLM (OpenAI or Claude, switchable) and scores them against job descriptions, with **every matching claim backed by a verified quote** and a **score computed in code**, not by the model.
+A FastAPI app (REST API + a small web UI) that turns PDF resumes into structured data with an LLM (OpenAI or Claude, switchable) and scores them against job descriptions, with **every matching claim backed by a verified quote** and a **score computed in code**, not by the model.
 
 ![CI](https://github.com/Tapan48/resume-parser-ai/actions/workflows/ci.yml/badge.svg)
 
-**Stack:** Python 3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · SQLAlchemy 2 (async) · Alembic · pypdf · OpenAI SDK (`gpt-6.1-terra`) or Anthropic SDK (`claude-opus-5-5`) with structured outputs · pytest · Docker · GitHub Actions
+![Web UI: parsed resume and match result](docs/screenshot.png)
+
+**Stack:** Python 3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · SQLAlchemy 2 (async) · Alembic · pypdf · OpenAI SDK (`gpt-6.1-terra`) or Anthropic SDK (`claude-opus-5-5`) with structured outputs · vanilla HTML/CSS/JS UI · pytest · Docker · GitHub Actions
 
 ---
 
@@ -12,19 +14,20 @@ A FastAPI backend that turns PDF resumes into structured data with an LLM (OpenA
 
 - **Upload a PDF resume** → validated (size, type, magic bytes, encryption, page count, extractable text) → text extracted → **structured JSON** (contact, skills, education, experience, projects, certifications) via LLM structured outputs.
 - **Match against a job description** → matching skills, missing skills and relevant experience, each with **verbatim evidence quotes** from the resume and the JD that the server checks really exist.
+- **Web UI at `/`**: drag-and-drop upload, the parsed profile, a score ring with the breakdown, expandable evidence quotes per skill, saved resumes and past matches. Light/dark mode, mobile layout, no build step.
 - **Explainable 0–100 score**: 80% weight on required skills, 20% on preferred, with a breakdown.
 - **Production-minded:** consistent error envelope with request IDs, JSON logs, failed AI calls stored and retryable, SHA-256 dedupe (no repeat LLM cost), prompt versioning, prompt-injection guards, no DB transaction held open during LLM calls.
-- **Tested:** 155 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
+- **Tested:** 164 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    C[Client] -->|multipart PDF| R[FastAPI routes]
+    C[Web UI / client] -->|multipart PDF| R[FastAPI routes]
     R --> S[ResumeService]
     S --> V[pdf_extractor<br/>validate + extract text]
     S --> P[ResumeParser]
-    P --> L[LLMClient<br/>Claude structured outputs]
+    P --> L[LLMClient<br/>OpenAI or Claude<br/>structured outputs]
     S --> DB[(PostgreSQL)]
     C -->|resume_id + job description| M[MatchService]
     M --> J[JobMatcher]
@@ -42,6 +45,7 @@ cp .env.example .env            # then set OPENAI_API_KEY (or LLM_PROVIDER=anthr
 docker compose up --build
 ```
 
+- **Web UI: http://localhost:8000** (upload a resume, paste a job, see the match)
 - API docs: http://localhost:8000/docs (Swagger) and http://localhost:8000/redoc
 - Postgres is exposed on host port **5433** (so it doesn't clash with a local one).
 - Migrations run automatically when the API container starts.
@@ -202,7 +206,8 @@ app/
 ├── repositories/        # SQL access (flush only; services own commits)
 ├── schemas/             # Pydantic: LLM output, stored results, API models
 ├── services/            # pdf_extractor, llm_client, prompts, resume_parser, job_matcher, *_service
-└── api/                 # dependencies + v1 routes (health, resumes, matches)
+├── api/                 # dependencies + v1 routes (health, resumes, matches)
+└── web/                 # single-page UI (index.html, app.js, styles.css), served at /
 alembic/                 # migrations
 tests/                   # unit/, integration/, live/ (opt-in)
 ```
@@ -213,6 +218,7 @@ tests/                   # unit/, integration/, live/ (opt-in)
 
 - **One `LLMClient` interface, two providers**: services depend on the interface, so switching between OpenAI and Claude is a config change, and each implementation maps its SDK's errors to the same error codes.
 - **Claude: `messages.create` + local validation instead of `messages.parse`**: `parse` validates inside the call, so a refusal or truncated reply would surface as a generic validation error before `stop_reason` could be checked. OpenAI's `chat.completions.parse` raises specific errors for length/content-filter first, so it is used directly.
+- **Web UI without a framework or build step**: one HTML page, one script and one stylesheet, served by the same app, so it ships in the same image and calls the API from the same origin (no CORS). Resume text and AI output are untrusted, so the script builds the DOM with `textContent` only and the page is served with a strict Content-Security-Policy (no inline scripts or styles, no framing).
 - **Commit before calling the LLM**: AI calls can take many seconds; holding a DB transaction open that long wastes connections.
 - **Failed parses are stored**: the client gets the error *and* a `resume_id` to retry with `/reparse`; failed rows never satisfy dedupe.
 - **Raw PDFs are not stored**, only extracted text, which limits personal data at rest. Resume text is never logged.
