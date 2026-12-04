@@ -1,5 +1,220 @@
 # Resume Parser AI
 
-AI-powered resume parser and job match API built with FastAPI, PostgreSQL and Claude.
+A FastAPI backend that turns PDF resumes into structured data with an LLM (Claude) and scores them against job descriptions, with **every matching claim backed by a verified quote** and a **score computed in code**, not by the model.
 
-See [main plan.md](main%20plan.md) for the build plan. Full documentation arrives with the Docker & docs phase.
+![CI](https://github.com/Tapan48/resume-parser-ai/actions/workflows/ci.yml/badge.svg)
+
+**Stack:** Python 3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · SQLAlchemy 2 (async) · Alembic · pypdf · Anthropic SDK (`claude-opus-5-5`, structured outputs) · pytest · Docker · GitHub Actions
+
+---
+
+## Features
+
+- **Upload a PDF resume** → validated (size, type, magic bytes, encryption, page count, extractable text) → text extracted → **structured JSON** (contact, skills, education, experience, projects, certifications) via LLM structured outputs.
+- **Match against a job description** → matching skills, missing skills and relevant experience, each with **verbatim evidence quotes** from the resume and the JD that the server checks really exist.
+- **Explainable 0–100 score**: 80% weight on required skills, 20% on preferred, with a breakdown.
+- **Production-minded:** consistent error envelope with request IDs, JSON logs, failed AI calls stored and retryable, SHA-256 dedupe (no repeat LLM cost), prompt versioning, prompt-injection guards, no DB transaction held open during LLM calls.
+- **Tested:** 132 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Client] -->|multipart PDF| R[FastAPI routes]
+    R --> S[ResumeService]
+    S --> V[pdf_extractor<br/>validate + extract text]
+    S --> P[ResumeParser]
+    P --> L[LLMClient<br/>Claude structured outputs]
+    S --> DB[(PostgreSQL)]
+    C -->|resume_id + job description| M[MatchService]
+    M --> J[JobMatcher]
+    J --> L
+    J --> G[Grounding check<br/>+ code-computed score]
+    M --> DB
+```
+
+Layers: **routes** (HTTP only) → **services** (use cases, transaction boundaries) → **repositories** (SQL) and **LLM client** (an interface; the Anthropic implementation is swappable and faked in tests).
+
+## Quick start (Docker)
+
+```bash
+cp .env.example .env            # then set ANTHROPIC_API_KEY
+docker compose up --build
+```
+
+- API docs: http://localhost:8000/docs (Swagger) and http://localhost:8000/redoc
+- Postgres is exposed on host port **5433** (so it doesn't clash with a local one).
+- Migrations run automatically when the API container starts.
+
+Without an API key the app still runs: uploads are validated and stored, and the AI step returns a clean `503 LLM_UNAVAILABLE` that can be retried later with `/reparse`.
+
+## Local development
+
+Requires [uv](https://docs.astral.sh/uv/) and PostgreSQL.
+
+```bash
+uv sync                                   # installs Python 3.12 deps (+ dev tools)
+createdb resume_parser && createdb resume_parser_test
+cp .env.example .env                      # set DATABASE_URL / ANTHROPIC_API_KEY
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+```
+
+## Configuration
+
+All settings come from environment variables (or `.env`). See [`.env.example`](.env.example).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | `postgresql+asyncpg://localhost:5432/resume_parser` | Async SQLAlchemy URL |
+| `ANTHROPIC_API_KEY` | – | Claude API key. Missing → AI endpoints return 503 |
+| `LLM_MODEL` | `claude-opus-5-5` | Model ID |
+| `LLM_EFFORT` | `medium` | `low` … `max`: reasoning depth vs. cost/latency |
+| `LLM_MAX_TOKENS` / `LLM_TIMEOUT_SECONDS` / `LLM_MAX_RETRIES` | `16000` / `120` / `2` | Output cap, request timeout, SDK retries on 429/5xx |
+| `LLM_REFUSAL_FALLBACK` | `true` | If the model declines, the API retries on a fallback model |
+| `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` | `5` / `10` | Upload limits |
+| `MIN_TEXT_CHARS` / `MAX_TEXT_CHARS` | `100` / `50000` | Below min → likely scanned PDF; above max → rejected |
+| `JD_MIN_CHARS` / `JD_MAX_CHARS` | `50` / `20000` | Job description length bounds |
+| `LOG_LEVEL` / `ENVIRONMENT` | `INFO` / `development` | |
+
+## API
+
+Base path: `/api/v1`. Full interactive docs at `/docs`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Liveness |
+| GET | `/health/ready` | Readiness (DB ping) → 200 / 503 |
+| POST | `/resumes` | Upload + parse a PDF (201; 200 if an identical file was already parsed) |
+| GET | `/resumes?limit=&offset=` | List resumes (summaries) |
+| GET | `/resumes/{id}` | Resume with parsed data |
+| POST | `/resumes/{id}/reparse` | Retry the AI step |
+| DELETE | `/resumes/{id}` | Delete resume and its matches |
+| POST | `/matches` | Match a parsed resume against a job description |
+| GET | `/matches/{id}` | Get a match analysis |
+| GET | `/resumes/{id}/matches` | List analyses for a resume |
+
+### Examples
+
+```bash
+# Upload a resume
+curl -F "file=@resume.pdf;type=application/pdf" http://localhost:8000/api/v1/resumes
+
+# Match it against a job description
+curl -X POST http://localhost:8000/api/v1/matches \
+  -H "Content-Type: application/json" \
+  -d '{
+        "resume_id": "<id from upload>",
+        "job_title": "Backend Engineer",
+        "job_description": "Requirements: 3+ years of Python, FastAPI or Django, PostgreSQL, Docker. Nice to have: AWS, Kubernetes."
+      }'
+```
+
+Abridged match response:
+
+```json
+{
+  "match_score": 90,
+  "result": {
+    "score": 90,
+    "score_breakdown": {"required_matched": 4, "required_total": 4, "preferred_matched": 1, "preferred_total": 2,
+                        "required_weight": 0.8, "preferred_weight": 0.2},
+    "matching_skills": [
+      {"skill": "FastAPI", "importance": "required",
+       "resume_evidence": "Built REST APIs with FastAPI and PostgreSQL",
+       "jd_evidence": "FastAPI or Django"}
+    ],
+    "missing_skills": [{"skill": "Kubernetes", "importance": "preferred", "jd_evidence": "Kubernetes"}],
+    "relevant_experience": [{"title": "Senior Backend Engineer", "company": "Acme Corp", "...": "..."}],
+    "explanation": "Strong fit: Python, FastAPI, PostgreSQL and Docker are all evidenced...",
+    "warnings": []
+  }
+}
+```
+
+### Errors
+
+Every error uses one envelope; `request_id` matches the `X-Request-ID` response header and the logs.
+
+```json
+{"error": {"code": "INVALID_PDF", "message": "The file is not a readable PDF.", "details": {}}, "request_id": "4519a3c1..."}
+```
+
+| Code | HTTP | When |
+|---|---|---|
+| `EMPTY_FILE` | 400 | Zero-byte upload |
+| `FILE_TOO_LARGE` | 413 | Over `MAX_UPLOAD_MB` |
+| `UNSUPPORTED_FILE_TYPE` | 415 | Not declared as PDF, or no `%PDF-` header |
+| `INVALID_PDF` | 422 | Corrupt / unreadable PDF |
+| `ENCRYPTED_PDF` | 422 | Password-protected |
+| `TOO_MANY_PAGES` | 422 | Over `MAX_PDF_PAGES` |
+| `NO_EXTRACTABLE_TEXT` | 422 | Scanned / image-only PDF |
+| `TEXT_TOO_LONG` | 422 | Over `MAX_TEXT_CHARS` |
+| `INVALID_JOB_DESCRIPTION` | 422 | JD outside length bounds |
+| `VALIDATION_ERROR` | 422 | Malformed request |
+| `RESUME_NOT_FOUND` / `MATCH_NOT_FOUND` | 404 | |
+| `RESUME_NOT_PARSED` | 409 | Matching a resume whose parsing failed |
+| `LLM_UNAVAILABLE` | 503 | Timeout, network, rate limit, 5xx, or no API key |
+| `LLM_REQUEST_FAILED` | 502 | API rejected the request |
+| `LLM_INVALID_RESPONSE` | 502 | Output failed schema or grounding checks after a retry |
+| `LLM_OUTPUT_TRUNCATED` | 502 | Hit the output token limit |
+| `LLM_REFUSAL` | 422 | The model declined the content |
+
+## How matching stays trustworthy
+
+1. **Structured outputs.** The model must answer with JSON matching a Pydantic schema (`output_config.format`); the server validates it again and retries once on failure.
+2. **Stop reason first.** `refusal` and `max_tokens` are detected before the content is trusted.
+3. **Grounding check.** Every requirement carries a verbatim quote from the JD and (if matched) from the resume. Quotes are normalized (case, unicode, punctuation, whitespace; `...` splits fragments) and searched in the source text:
+   - JD quote not found → requirement dropped (likely invented)
+   - resume quote not found → downgraded from matched to missing
+   - more than half unverifiable → retry once, then `LLM_INVALID_RESPONSE`
+
+   Every adjustment is reported in `result.warnings`.
+4. **Score in code.** `round(100 × (0.8 × required_matched/required_total + 0.2 × preferred_matched/preferred_total))`; if the JD has only one kind of requirement it carries the full weight.
+5. **Prompt-injection guard.** Resume and JD text are wrapped in tags and declared untrusted data in the system prompt; the model has no tools to misuse.
+
+## Testing
+
+```bash
+uv run pytest --cov=app            # 132 tests, real Postgres (TEST_DATABASE_URL), fake LLM
+uv run pytest -m llm               # opt-in: one live test against the real API (needs ANTHROPIC_API_KEY)
+uv run ruff check . && uv run ruff format --check . && uv run mypy app
+```
+
+- PDF fixtures are generated in code (`tests/pdf_factory.py`): valid, blank, multi-page, encrypted, owner-password-only, corrupt.
+- `tests/fakes.py` provides `FakeLLMClient` (queue results or exceptions) and sample data.
+- `tests/integration/test_migrations.py` migrates a throwaway database and runs `alembic check` to catch drift between models and migrations.
+- CI (`.github/workflows/ci.yml`) runs lint, types, tests with an 85% coverage gate, and gitleaks on every PR.
+
+## Project structure
+
+```
+app/
+├── main.py              # app factory, lifespan (DB engine + LLM client)
+├── core/                # config, error hierarchy + handlers, JSON logging + request IDs
+├── db/                  # models, async session
+├── repositories/        # SQL access (flush only; services own commits)
+├── schemas/             # Pydantic: LLM output, stored results, API models
+├── services/            # pdf_extractor, llm_client, prompts, resume_parser, job_matcher, *_service
+└── api/                 # dependencies + v1 routes (health, resumes, matches)
+alembic/                 # migrations
+tests/                   # unit/, integration/, live/ (opt-in)
+```
+
+## Design decisions
+
+- **`messages.create` + local validation instead of `messages.parse`**: `parse` validates inside the call, so a refusal or truncated reply would surface as a generic validation error before `stop_reason` could be checked.
+- **Commit before calling the LLM**: AI calls can take many seconds; holding a DB transaction open that long wastes connections.
+- **Failed parses are stored**: the client gets the error *and* a `resume_id` to retry with `/reparse`; failed rows never satisfy dedupe.
+- **Raw PDFs are not stored**, only extracted text, which limits personal data at rest. Resume text is never logged.
+
+## Limitations & roadmap
+
+- No OCR: scanned resumes return `NO_EXTRACTABLE_TEXT`.
+- AI calls are synchronous within the request; a background job queue (arq / Celery) with status polling is the next step for scale.
+- No authentication yet (out of scope for v1).
+- Possible next steps: DOCX support, batch matching one JD against many resumes, an evaluation set to measure parsing accuracy across prompt versions.
+
+## Deployment
+
+The Docker image is deploy-ready: it runs as a non-root user, has a `HEALTHCHECK`, applies migrations on start, and is configured entirely by environment variables, so it runs on any container host or VM. A hosting guide will be added later.
