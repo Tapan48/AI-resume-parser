@@ -24,3 +24,6 @@ build/
 
 # Scratch
 hi.txt
+
+# Vercel CLI link (project id) and pulled env files (.env.local is covered by .env.* above)
+.vercel
