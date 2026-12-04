@@ -1,4 +1,4 @@
-# Resume Parser AI
+# AI Resume Parser
 
 A FastAPI app (REST API + a small web UI) that turns PDF resumes into structured data with an LLM (OpenAI or Claude, switchable) and scores them against job descriptions, with **every matching claim backed by a verified quote** and a **score computed in code**, not by the model.
 

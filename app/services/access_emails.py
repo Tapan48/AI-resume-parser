@@ -43,9 +43,9 @@ def build_email(delivery: AccessEmail, request: AccessRequest, settings: Setting
     if delivery.kind == NOTIFICATION:
         return Email(
             to=settings.owner_email,
-            subject="Resume Parser AI: access request",
+            subject="AI Resume Parser: access request",
             body=(
-                f"{request.email} requested access to Resume Parser AI.\n\n"
+                f"{request.email} requested access to AI Resume Parser.\n\n"
                 f"Review requests after signing in:\n{url}/#admin\n\n"
                 "Opening this link does not approve anyone."
             ),
@@ -55,7 +55,7 @@ def build_email(delivery: AccessEmail, request: AccessRequest, settings: Setting
     expires = request.expires_at.astimezone(UTC).strftime("%d %b %Y, %H:%M UTC")
     return Email(
         to=request.email,
-        subject="Your Resume Parser AI access is approved",
+        subject="Your AI Resume Parser access is approved",
         body=(
             "Your request was approved. Set your password using this single-use link:\n\n"
             f"{url}/#invite={token}\n\n"

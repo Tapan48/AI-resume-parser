@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # General
-    app_name: str = "Resume Parser AI"
+    app_name: str = "AI Resume Parser"
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
     # Browser origins allowed to call the API, e.g. CORS_ORIGINS='["https://app.example.com"]'.

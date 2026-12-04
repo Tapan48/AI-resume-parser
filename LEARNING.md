@@ -1,4 +1,4 @@
-# Learning Guide: Resume Parser AI
+# Learning Guide: AI Resume Parser
 
 A study guide for understanding this codebase well enough to explain it, change it, and defend its design in an interview. Work through it in order; each part builds on the one before.
 

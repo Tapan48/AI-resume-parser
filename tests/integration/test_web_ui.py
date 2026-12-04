@@ -8,7 +8,7 @@ async def test_index_serves_html_page(client: AsyncClient) -> None:
     response = await client.get("/")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert "<title>Resume Parser AI</title>" in response.text
+    assert "<title>AI Resume Parser</title>" in response.text
     assert '<script src="/static/app.js" defer></script>' in response.text
 
 

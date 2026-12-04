@@ -1,4 +1,4 @@
-// Resume Parser AI: single-page UI on top of the /api/v1 endpoints.
+// AI Resume Parser: single-page UI on top of the /api/v1 endpoints.
 //
 // Security note: resume text and AI output are untrusted, so the DOM is built with
 // createElement/textContent only (never as markup), and the page is served with a strict CSP.
