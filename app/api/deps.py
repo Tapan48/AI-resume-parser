@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db.session import get_session
+from app.services.job_matcher import JobMatcher
 from app.services.llm_client import LLMClient
+from app.services.match_service import MatchService
 from app.services.resume_parser import ResumeParser
 from app.services.resume_service import ResumeService
 
@@ -32,3 +34,10 @@ def get_resume_service(session: SessionDep, llm: LLMDep, settings: SettingsDep) 
 
 
 ResumeServiceDep = Annotated[ResumeService, Depends(get_resume_service)]
+
+
+def get_match_service(session: SessionDep, llm: LLMDep, settings: SettingsDep) -> MatchService:
+    return MatchService(session, JobMatcher(llm), settings)
+
+
+MatchServiceDep = Annotated[MatchService, Depends(get_match_service)]
