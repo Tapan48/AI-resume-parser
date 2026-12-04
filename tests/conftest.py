@@ -18,10 +18,12 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.api.deps import get_llm_client
 from app.core.config import Settings
 from app.db import models  # noqa: F401  (registers models)
 from app.db.base import Base
 from app.main import create_app
+from tests.fakes import FakeLLMClient
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL", "postgresql+asyncpg://localhost:5432/resume_parser_test"
@@ -57,8 +59,14 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-async def app(settings: Settings) -> AsyncIterator[FastAPI]:
+def fake_llm() -> FakeLLMClient:
+    return FakeLLMClient()
+
+
+@pytest.fixture
+async def app(settings: Settings, fake_llm: FakeLLMClient) -> AsyncIterator[FastAPI]:
     app = create_app(settings)
+    app.dependency_overrides[get_llm_client] = lambda: fake_llm
     async with app.router.lifespan_context(app):
         yield app
 
