@@ -1,5 +1,5 @@
 [project]
-name = "resume-parser-ai"
+name = "ai-resume-parser"
 version = "0.1.0"
 description = "AI-powered resume parser and job match API"
 readme = "README.md"

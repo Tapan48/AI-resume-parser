@@ -26,7 +26,7 @@ A production-minded Python backend that:
 
 ## 3. Project structure
 ```
-resume-parser-ai/
+ai-resume-parser/
 ├── app/
 │   ├── main.py                 # app factory, router + exception handler registration
 │   ├── core/
