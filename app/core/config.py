@@ -23,15 +23,22 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1)
     db_statement_timeout_ms: int = Field(default=30_000, ge=1_000)
 
-    # LLM
-    anthropic_api_key: SecretStr | None = None
-    llm_model: str = "claude-opus-5-5"
-    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    # LLM: shared
+    llm_provider: Literal["openai", "anthropic"] = "openai"
     llm_max_tokens: int = Field(default=16_000, ge=1_024)
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
-    llm_max_retries: int = Field(default=2, ge=0)
-    # If the model declines a request, let the API retry it on a fallback model it picks.
-    llm_refusal_fallback: bool = True
+    llm_max_retries: int = Field(default=2, ge=0)  # SDK retries on 429 / 5xx with backoff
+
+    # LLM: OpenAI
+    openai_api_key: SecretStr | None = None
+    openai_model: str = "gpt-6.1-terra"
+
+    # LLM: Anthropic
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    # If Claude declines a request, let the API retry it on a fallback model it picks.
+    anthropic_refusal_fallback: bool = True
 
     # Upload / PDF limits
     max_upload_mb: int = Field(default=5, ge=1)
@@ -46,9 +53,16 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_production_settings(self) -> "Settings":
         """Fail at startup, not on the first request, when production config is incomplete."""
-        if self.environment == "production" and not self.anthropic_api_key:
-            raise ValueError("ANTHROPIC_API_KEY must be set when ENVIRONMENT=production")
+        if self.environment == "production" and not self.active_api_key:
+            raise ValueError(
+                f"{self.llm_provider.upper()}_API_KEY must be set when ENVIRONMENT=production "
+                f"and LLM_PROVIDER={self.llm_provider}"
+            )
         return self
+
+    @property
+    def active_api_key(self) -> SecretStr | None:
+        return self.openai_api_key if self.llm_provider == "openai" else self.anthropic_api_key
 
     @property
     def max_upload_bytes(self) -> int:

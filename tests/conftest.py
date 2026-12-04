@@ -60,6 +60,7 @@ def settings() -> Settings:
         log_level="WARNING",
         database_url=TEST_DATABASE_URL,
         anthropic_api_key=None,
+        openai_api_key=None,
     )
 
 

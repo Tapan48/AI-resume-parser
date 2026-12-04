@@ -15,7 +15,7 @@ from app.core.config import Settings
 from app.core.errors import EncryptedPdfError, InvalidPdfError, LLMUnavailableError
 from app.core.logging import JsonFormatter
 from app.services import pdf_extractor
-from app.services.llm_client import AnthropicLLMClient
+from app.services.llm_client import AnthropicLLMClient, OpenAILLMClient
 from app.services.pdf_extractor import PdfExtractor
 from tests.fakes import FakeLLMClient, sample_parsed_resume
 from tests.pdf_factory import make_encrypted_pdf, make_text_pdf
@@ -122,7 +122,7 @@ def test_json_formatter_includes_extra_fields_and_exceptions() -> None:
 
 async def test_default_llm_dependency_uses_app_state(app: FastAPI, client: AsyncClient) -> None:
     """Without an override, routes use the client created in the lifespan (app.state.llm)."""
-    assert isinstance(app.state.llm, AnthropicLLMClient)
+    assert isinstance(app.state.llm, OpenAILLMClient)  # default provider
     app.dependency_overrides.pop(get_llm_client)
     state_llm = FakeLLMClient(model="from-app-state")
     state_llm.push(sample_parsed_resume())

@@ -12,10 +12,21 @@ from app.main import create_app
 from tests.conftest import TEST_DATABASE_URL
 
 
-def test_production_requires_api_key() -> None:
-    with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY"):
-        Settings(environment="production", anthropic_api_key=None)
-    Settings(environment="production", anthropic_api_key="sk-test-dummy")  # ok
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_production_requires_key_for_selected_provider(provider: str) -> None:
+    with pytest.raises(ValidationError, match=f"{provider.upper()}_API_KEY"):
+        Settings(
+            environment="production",
+            llm_provider=provider,  # type: ignore[arg-type]
+            openai_api_key=None,
+            anthropic_api_key=None,
+        )
+    Settings(  # the other provider's key is not required
+        environment="production",
+        llm_provider=provider,  # type: ignore[arg-type]
+        openai_api_key="sk-test-dummy" if provider == "openai" else None,
+        anthropic_api_key="sk-test-dummy" if provider == "anthropic" else None,
+    )
 
 
 async def test_declared_oversized_body_is_rejected_early(client: AsyncClient) -> None:
@@ -42,6 +53,7 @@ async def cors_client() -> AsyncIterator[AsyncClient]:
         log_level="WARNING",
         database_url=TEST_DATABASE_URL,
         anthropic_api_key=None,
+        openai_api_key=None,
         cors_origins=["https://app.example.com"],
     )
     app: FastAPI = create_app(settings)
