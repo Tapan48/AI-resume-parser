@@ -2,9 +2,12 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1 import health, matches, resumes
 from app.core.config import Settings, get_settings
@@ -16,6 +19,20 @@ from app.schemas.common import ErrorResponse
 from app.services.llm_client import create_llm_client
 
 API_PREFIX = "/api/v1"
+WEB_DIR = Path(__file__).parent / "web"
+
+# The UI renders untrusted text (resumes, AI output), so lock the page down: only our own
+# scripts, styles and API; no framing; no inline code.
+WEB_PAGE_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+        "frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-cache",
+}
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -63,6 +80,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(resumes.router)
     api.include_router(matches.router)
     app.include_router(api)
+
+    # Web UI: one static page that calls the API above from the same origin.
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def web_ui() -> FileResponse:
+        return FileResponse(WEB_DIR / "index.html", headers=WEB_PAGE_HEADERS)
+
     return app
 
 

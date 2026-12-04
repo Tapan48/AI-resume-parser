@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Upload a PDF resume, paste a job description, and get an evidence-backed match score.">
+  <title>Resume Parser AI</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">RP</span>
+      <div>
+        <h1>Resume Parser AI</h1>
+        <p class="tagline">Upload a resume, paste a job description, get a match score backed by quotes.</p>
+      </div>
+    </div>
+    <nav class="topnav">
+      <a href="/docs" target="_blank" rel="noopener">API docs</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <!-- Step 1: resume -->
+    <section class="panel" aria-labelledby="resume-heading">
+      <div class="panel-head">
+        <span class="step" aria-hidden="true">1</span>
+        <h2 id="resume-heading">Resume</h2>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Resume source">
+        <button type="button" role="tab" id="tab-upload" aria-controls="pane-upload" aria-selected="true">Upload PDF</button>
+        <button type="button" role="tab" id="tab-saved" aria-controls="pane-saved" aria-selected="false" tabindex="-1">Saved resumes</button>
+      </div>
+
+      <div id="pane-upload" role="tabpanel" aria-labelledby="tab-upload">
+        <label class="dropzone" id="dropzone" for="file-input">
+          <input type="file" id="file-input" accept="application/pdf,.pdf" class="visually-hidden">
+          <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+          <span><strong>Drop a PDF here</strong> or <span class="link">browse</span></span>
+          <small>Text-based PDF (not a scan), up to 5 MB and 10 pages</small>
+        </label>
+      </div>
+
+      <div id="pane-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
+        <ul id="saved-list" class="saved-list"></ul>
+        <p id="saved-empty" class="muted" hidden>No resumes yet. Upload one first.</p>
+      </div>
+
+      <div id="resume-status" aria-live="polite"></div>
+      <div id="profile" hidden></div>
+    </section>
+
+    <!-- Step 2: job description -->
+    <section class="panel" aria-labelledby="job-heading">
+      <div class="panel-head">
+        <span class="step" aria-hidden="true">2</span>
+        <h2 id="job-heading">Job description</h2>
+      </div>
+
+      <form id="match-form" novalidate>
+        <label for="job-title">Job title <span class="muted">(optional)</span></label>
+        <input id="job-title" type="text" maxlength="255" placeholder="e.g. Backend Engineer" autocomplete="off">
+
+        <label for="job-desc">Job description</label>
+        <textarea id="job-desc" rows="14" placeholder="Paste the full job description, including requirements and nice-to-haves."></textarea>
+
+        <div class="form-foot">
+          <span id="jd-count" class="muted">0 / 20,000</span>
+          <div class="form-actions">
+            <button type="button" id="sample-jd" class="ghost">Use sample</button>
+            <button type="submit" id="match-btn" class="primary" disabled>Analyze match</button>
+          </div>
+        </div>
+        <p id="match-hint" class="hint">Upload or select a parsed resume first.</p>
+      </form>
+      <div id="match-status" aria-live="polite"></div>
+    </section>
+
+    <!-- Results -->
+    <section class="panel wide" id="results" aria-labelledby="results-heading" hidden>
+      <div class="panel-head">
+        <span class="step" aria-hidden="true">3</span>
+        <h2 id="results-heading">Match result</h2>
+      </div>
+      <div id="results-body"></div>
+    </section>
+
+    <!-- Previous matches for the selected resume -->
+    <section class="panel wide" id="history" aria-labelledby="history-heading" hidden>
+      <div class="panel-head">
+        <h2 id="history-heading">Previous matches for this resume</h2>
+      </div>
+      <ul id="history-list" class="history-list"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Scores are computed in code from AI-assessed requirements. Every quote is checked against the source text.</span>
+  </footer>
+</body>
+</html>
