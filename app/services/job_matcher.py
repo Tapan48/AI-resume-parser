@@ -25,8 +25,12 @@ from app.services.prompts import MATCH_PROMPT_VERSION, MATCH_SYSTEM_PROMPT, matc
 
 logger = logging.getLogger(__name__)
 
+# Qualifications (what the candidate must bring) carry the score: required vs preferred is
+# split 80/20 among them. Job duties ("what you'll do") are things done after hiring, so they
+# count for only a small share, and only when the job lists any.
 REQUIRED_WEIGHT = 0.8
 PREFERRED_WEIGHT = 0.2
+RESPONSIBILITY_WEIGHT = 0.1
 # If more than this share of the model's quotes can't be found, the answer is not trusted.
 MAX_UNGROUNDED_RATIO = 0.5
 ELLIPSIS = re.compile(r"\.\.\.|…")
@@ -57,40 +61,73 @@ def quote_in_source(quote: str | None, normalized_source: str) -> bool:
 # --- Scoring -------------------------------------------------------------------------------
 
 
+def _is_duty(item: MatchedSkill | MissingSkill) -> bool:
+    return item.kind == "responsibility"
+
+
+def _count(items: list[MatchedSkill] | list[MissingSkill], *, duty: bool, importance: str) -> int:
+    if duty:
+        return sum(1 for s in items if _is_duty(s))
+    return sum(1 for s in items if not _is_duty(s) and s.importance == importance)
+
+
+def group_weights(req_total: int, pref_total: int, duty_total: int) -> tuple[float, float, float]:
+    """Each group's share of the score. Empty groups get 0 and the others absorb their share."""
+    if req_total and pref_total:
+        req_w, pref_w = REQUIRED_WEIGHT, PREFERRED_WEIGHT
+    elif req_total:
+        req_w, pref_w = 1.0, 0.0
+    elif pref_total:
+        req_w, pref_w = 0.0, 1.0
+    else:
+        req_w, pref_w = 0.0, 0.0
+
+    has_qualifications = bool(req_total or pref_total)
+    if has_qualifications and duty_total:
+        duty_w, qual_share = RESPONSIBILITY_WEIGHT, 1.0 - RESPONSIBILITY_WEIGHT
+    elif duty_total:
+        duty_w, qual_share = 1.0, 0.0
+    else:
+        duty_w, qual_share = 0.0, 1.0
+    return round(req_w * qual_share, 4), round(pref_w * qual_share, 4), duty_w
+
+
 def compute_score(
     matched: list[MatchedSkill], missing: list[MissingSkill]
 ) -> tuple[int, ScoreBreakdown]:
-    """Weighted share of requirements met: required 80%, preferred 20%.
+    """Weighted share of requirements met.
 
-    If the job lists only one kind of requirement, that kind carries the full weight.
+    Qualifications: required 80% / preferred 20%. When the job also lists duties, those get
+    10% of the score and qualifications the other 90%. A group the job doesn't have gives its
+    weight to the others, so e.g. required-only qualifications carry the full score.
     """
-    req_matched = sum(1 for s in matched if s.importance == "required")
-    pref_matched = sum(1 for s in matched if s.importance == "preferred")
-    req_total = req_matched + sum(1 for s in missing if s.importance == "required")
-    pref_total = pref_matched + sum(1 for s in missing if s.importance == "preferred")
+    req_matched = _count(matched, duty=False, importance="required")
+    pref_matched = _count(matched, duty=False, importance="preferred")
+    duty_matched = _count(matched, duty=True, importance="")
+    req_total = req_matched + _count(missing, duty=False, importance="required")
+    pref_total = pref_matched + _count(missing, duty=False, importance="preferred")
+    duty_total = duty_matched + _count(missing, duty=True, importance="")
 
-    if req_total and pref_total:
-        req_weight, pref_weight = REQUIRED_WEIGHT, PREFERRED_WEIGHT
-    elif req_total:
-        req_weight, pref_weight = 1.0, 0.0
-    elif pref_total:
-        req_weight, pref_weight = 0.0, 1.0
-    else:
-        req_weight, pref_weight = 0.0, 0.0
-
+    req_w, pref_w, duty_w = group_weights(req_total, pref_total, duty_total)
     ratio = 0.0
-    if req_total:
-        ratio += req_weight * req_matched / req_total
-    if pref_total:
-        ratio += pref_weight * pref_matched / pref_total
+    for got, total, weight in (
+        (req_matched, req_total, req_w),
+        (pref_matched, pref_total, pref_w),
+        (duty_matched, duty_total, duty_w),
+    ):
+        if total:
+            ratio += weight * got / total
 
     breakdown = ScoreBreakdown(
         required_matched=req_matched,
         required_total=req_total,
         preferred_matched=pref_matched,
         preferred_total=pref_total,
-        required_weight=req_weight,
-        preferred_weight=pref_weight,
+        required_weight=req_w,
+        preferred_weight=pref_w,
+        responsibilities_matched=duty_matched,
+        responsibilities_total=duty_total,
+        responsibility_weight=duty_w,
     )
     return round(100 * ratio), breakdown
 
@@ -148,6 +185,7 @@ def build_result(
                     MatchedSkill(
                         skill=skill,
                         importance=req.importance,
+                        kind=req.kind,
                         resume_evidence=(req.resume_evidence or "").strip(),
                         jd_evidence=req.jd_evidence.strip(),
                     )
@@ -159,7 +197,10 @@ def build_result(
             )
         missing.append(
             MissingSkill(
-                skill=skill, importance=req.importance, jd_evidence=req.jd_evidence.strip()
+                skill=skill,
+                importance=req.importance,
+                kind=req.kind,
+                jd_evidence=req.jd_evidence.strip(),
             )
         )
 

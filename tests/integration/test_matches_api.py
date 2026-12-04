@@ -40,7 +40,7 @@ async def test_create_match(client: AsyncClient, fake_llm: FakeLLMClient) -> Non
     assert body["resume_id"] == resume_id
     assert body["match_score"] == 90
     assert body["job_title"] == "Backend Engineer"
-    assert body["prompt_version"] == "match-v1"
+    assert body["prompt_version"] == "match-v2"
     result = body["result"]
     assert result["score"] == 90
     assert result["score_breakdown"]["required_matched"] == 4

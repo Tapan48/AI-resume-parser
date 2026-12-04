@@ -4,7 +4,7 @@ User-supplied text (resumes, job descriptions) is always wrapped in tags and des
 so instructions hidden inside it are not followed.
 """
 
-RESUME_PROMPT_VERSION = "resume-v1"
+RESUME_PROMPT_VERSION = "resume-v2"
 
 RESUME_SYSTEM_PROMPT = """\
 You extract structured information from resumes for a recruiting system.
@@ -22,16 +22,14 @@ artifacts such as broken spacing.
 role set is_current to true and end_date to null.
 - List experience from most recent to oldest.
 - skills: every distinct skill mentioned anywhere in the resume (skills section, experience, \
-projects), each once, with the best-fitting category.
-- total_years_experience: sum of professional roles (not education), counting overlapping \
-periods once; null if dates are too incomplete to estimate."""
+projects), each once, with the best-fitting category."""
 
 
 def resume_user_prompt(resume_text: str) -> str:
     return f"Extract the structured data from this resume.\n\n<resume>\n{resume_text}\n</resume>"
 
 
-MATCH_PROMPT_VERSION = "match-v1"
+MATCH_PROMPT_VERSION = "match-v2"
 
 MATCH_SYSTEM_PROMPT = """\
 You assess how well a candidate's resume matches a job description, for a recruiting system.
@@ -45,6 +43,11 @@ Rules:
 (including years of experience, degrees, certifications), each once. Mark it 'preferred' only \
 when the job description calls it nice-to-have, a bonus, a plus, or preferred; otherwise \
 'required'.
+- kind: 'qualification' for what the candidate must already have before being hired (skills, \
+tools, knowledge, years of experience, degrees). 'responsibility' for a duty performed in the \
+job (typically under "Responsibilities" or "What you'll do", e.g. "contribute to code \
+reviews"). If the same skill appears both as a duty and as a qualification, list it once as \
+a 'qualification'. Company descriptions and benefits are neither: leave them out.
 - A requirement is 'matched' only when the resume clearly shows it. Treat obvious equivalents \
 as the same thing (e.g. Postgres = PostgreSQL, k8s = Kubernetes, JS = JavaScript). For years of \
 experience, compare against the dates in the resume.

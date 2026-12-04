@@ -20,8 +20,9 @@ router = APIRouter(tags=["matches"])
 )
 async def create_match(body: MatchCreate, service: MatchServiceDep) -> MatchDetail:
     """Returns matching and missing skills (each backed by verified quotes), relevant
-    experience, a short explanation, and a 0-100 score computed from the requirements:
-    80% weight on required skills, 20% on preferred ones."""
+    experience, a short explanation, and a 0-100 score computed from the requirements.
+    Qualifications (what the job requires up front) split 80% required / 20% preferred; job
+    duties ("what you'll do"), when listed, count for 10% of the score."""
     return MatchDetail.model_validate(await service.create(body))
 
 

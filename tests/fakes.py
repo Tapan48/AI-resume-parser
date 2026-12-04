@@ -135,6 +135,7 @@ def sample_match_output() -> MatchLLMOutput:
         return RequirementAssessment.model_validate(
             {
                 "skill": skill,
+                "kind": "qualification",
                 "importance": importance,
                 "jd_evidence": jd,
                 "status": "matched" if resume else "missing",

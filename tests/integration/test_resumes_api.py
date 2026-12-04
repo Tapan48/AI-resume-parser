@@ -46,7 +46,7 @@ async def test_upload_parses_and_stores_resume(
     assert body["page_count"] == 1
     assert body["parsed_data"]["contact"]["name"] == "Jane Doe"
     assert body["llm_model"] == "fake-model"
-    assert body["prompt_version"] == "resume-v1"
+    assert body["prompt_version"] == "resume-v2"
     assert "Jane Doe" in fake_llm.calls[0]["user"]
 
     fetched = await client.get(f"{URL}/{body['id']}")

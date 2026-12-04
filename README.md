@@ -15,9 +15,10 @@ A FastAPI app (REST API + a small web UI) that turns PDF resumes into structured
 - **Upload a PDF resume** → validated (size, type, magic bytes, encryption, page count, extractable text) → text extracted → **structured JSON** (contact, skills, education, experience, projects, certifications) via LLM structured outputs.
 - **Match against a job description** → matching skills, missing skills and relevant experience, each with **verbatim evidence quotes** from the resume and the JD that the server checks really exist.
 - **Web UI at `/`**: drag-and-drop upload, the parsed profile, a score ring with the breakdown, expandable evidence quotes per skill, saved resumes and past matches. Light/dark mode, mobile layout, no build step.
-- **Explainable 0–100 score**: 80% weight on required skills, 20% on preferred, with a breakdown.
+- **Explainable 0–100 score**: based on what the job requires up front (required 80% / preferred 20%). Job duties ("what you'll do") count for only 10%, so a candidate isn't marked down for not having done the job yet. Comes with a breakdown.
+- **Years of experience computed in code** from the role dates (overlaps counted once), not guessed by the model.
 - **Production-minded:** consistent error envelope with request IDs, JSON logs, failed AI calls stored and retryable, SHA-256 dedupe (no repeat LLM cost), prompt versioning, prompt-injection guards, no DB transaction held open during LLM calls.
-- **Tested:** 164 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
+- **Tested:** 188 tests at 99% coverage against a real PostgreSQL, a fake LLM for deterministic tests, a migration-drift test, and CI with a secret scan.
 
 ## Architecture
 
@@ -124,13 +125,14 @@ Abridged match response:
   "result": {
     "score": 90,
     "score_breakdown": {"required_matched": 4, "required_total": 4, "preferred_matched": 1, "preferred_total": 2,
-                        "required_weight": 0.8, "preferred_weight": 0.2},
+                        "required_weight": 0.8, "preferred_weight": 0.2,
+                        "responsibilities_matched": 0, "responsibilities_total": 0, "responsibility_weight": 0.0},
     "matching_skills": [
-      {"skill": "FastAPI", "importance": "required",
+      {"skill": "FastAPI", "importance": "required", "kind": "qualification",
        "resume_evidence": "Built REST APIs with FastAPI and PostgreSQL",
        "jd_evidence": "FastAPI or Django"}
     ],
-    "missing_skills": [{"skill": "Kubernetes", "importance": "preferred", "jd_evidence": "Kubernetes"}],
+    "missing_skills": [{"skill": "Kubernetes", "importance": "preferred", "kind": "qualification", "jd_evidence": "Kubernetes"}],
     "relevant_experience": [{"title": "Senior Backend Engineer", "company": "Acme Corp", "...": "..."}],
     "explanation": "Strong fit: Python, FastAPI, PostgreSQL and Docker are all evidenced...",
     "warnings": []
@@ -176,13 +178,13 @@ Every error uses one envelope; `request_id` matches the `X-Request-ID` response 
    - more than half unverifiable → retry once, then `LLM_INVALID_RESPONSE`
 
    Every adjustment is reported in `result.warnings`.
-4. **Score in code.** `round(100 × (0.8 × required_matched/required_total + 0.2 × preferred_matched/preferred_total))`; if the JD has only one kind of requirement it carries the full weight.
+4. **Score in code.** Each requirement is a *qualification* (what the candidate must already have) or a *job duty* (what they'll do once hired). Qualifications split 80% required / 20% preferred. When the JD also lists duties, duties get 10% and qualifications 90%, so a candidate isn't marked down for not having done the job yet. A group the JD doesn't have passes its weight to the others: `round(100 × Σ weight × matched/total)`.
 5. **Prompt-injection guard.** Resume and JD text are wrapped in tags and declared untrusted data in the system prompt; the model has no tools to misuse.
 
 ## Testing
 
 ```bash
-uv run pytest --cov=app            # 155 tests, real Postgres (TEST_DATABASE_URL), fake LLM
+uv run pytest --cov=app            # 188 tests, real Postgres (TEST_DATABASE_URL), fake LLM
 uv run pytest -m llm               # opt-in: parse + match with the real API (runs for each provider whose key is set)
 uv run ruff check . && uv run ruff format --check . && uv run mypy app
 ```

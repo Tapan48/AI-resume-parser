@@ -141,7 +141,7 @@ Each one is small; run `uv run pytest` after each to check yourself.
 2. **Validation:** reject job titles longer than 120 characters with a clear error. Where does the change belong: schema, service, or route? Why?
 3. **Feature:** add a `min_score` query parameter to `GET /resumes/{id}/matches` that filters results. Touch the repository, service, route and tests.
 4. **Data:** add a `language` field (e.g. `"en"`) to `ParsedResume`. Notice what has to change: schema, prompt version bump, tests. Do you need a migration? (Hint: where is `parsed_data` stored?)
-5. **Scoring:** make the required/preferred weights configurable via settings. Update the unit tests in `test_job_matcher.py`.
+5. **Scoring:** make the required/preferred/duty weights (`REQUIRED_WEIGHT`, `PREFERRED_WEIGHT`, `RESPONSIBILITY_WEIGHT`) configurable via settings. Update the unit tests in `test_job_matcher.py`.
 6. **Stretch:** support `.docx` uploads with `python-docx`. Decide how to restructure `pdf_extractor.py` so both formats share the validation flow.
 7. **Stretch:** move resume parsing to a background task and return `202 Accepted`; clients poll `GET /resumes/{id}` until the status leaves `pending`.
 
