@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Importance = Literal["required", "preferred"]
+# A qualification is something the candidate must bring; a responsibility is a duty of the job.
+RequirementKind = Literal["qualification", "responsibility"]
 
 QUOTE_HINT = "Exact, verbatim quote (copied character for character), at most ~200 characters."
 
@@ -20,6 +22,12 @@ class RequirementAssessment(BaseModel):
     skill: str = Field(
         description="Short name of the skill, technology or qualification, e.g. 'PostgreSQL', "
         "'5+ years backend experience', 'Bachelor's in CS'."
+    )
+    kind: RequirementKind = Field(
+        description="'qualification' for something the candidate must already have (skill, "
+        "tool, knowledge, years of experience, degree), usually listed under Requirements / "
+        "Qualifications / What you bring. 'responsibility' for a duty of the job, usually listed "
+        "under Responsibilities / What you'll do."
     )
     importance: Importance = Field(
         description="'preferred' if the job description marks it as nice-to-have / bonus / "
@@ -60,6 +68,7 @@ class MatchLLMOutput(BaseModel):
 class MatchedSkill(BaseModel):
     skill: str
     importance: Importance
+    kind: RequirementKind = "qualification"  # default keeps results stored before v2 valid
     resume_evidence: str
     jd_evidence: str
 
@@ -67,6 +76,7 @@ class MatchedSkill(BaseModel):
 class MissingSkill(BaseModel):
     skill: str
     importance: Importance
+    kind: RequirementKind = "qualification"
     jd_evidence: str
 
 
@@ -78,12 +88,21 @@ class RelevantExperience(BaseModel):
 
 
 class ScoreBreakdown(BaseModel):
+    """Required/preferred count qualifications only; job duties are counted separately.
+
+    Each weight is that group's share of the final score (they add up to 1 when any group has
+    items). The responsibility fields default to 0 so results stored before v2 stay valid.
+    """
+
     required_matched: int
     required_total: int
     preferred_matched: int
     preferred_total: int
     required_weight: float
     preferred_weight: float
+    responsibilities_matched: int = 0
+    responsibilities_total: int = 0
+    responsibility_weight: float = 0.0
 
 
 class MatchResult(BaseModel):

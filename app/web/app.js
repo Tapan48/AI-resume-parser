@@ -507,7 +507,13 @@ function renderMatch(match) {
         "div",
         { class: "result-summary" },
         el("div", { class: `verdict ${level}` }, VERDICT[level], r.job_title ? ` for ${r.job_title}` : ""),
-        el("div", { class: "breakdown" }, ratio("Required", b.required_matched, b.required_total, b.required_weight), ratio("Preferred", b.preferred_matched, b.preferred_total, b.preferred_weight)),
+        el(
+          "div",
+          { class: "breakdown" },
+          ratio("Required", b.required_matched, b.required_total, b.required_weight),
+          ratio("Preferred", b.preferred_matched, b.preferred_total, b.preferred_weight),
+          b.responsibilities_total > 0 && ratio("Job duties", b.responsibilities_matched, b.responsibilities_total, b.responsibility_weight),
+        ),
       ),
     ),
     el("p", { class: "explanation" }, r.explanation),
@@ -519,7 +525,7 @@ function renderMatch(match) {
         { class: "column" },
         el("h3", {}, "Matching skills", el("span", { class: "count" }, `(${r.matching_skills.length})`)),
         r.matching_skills.length
-          ? el("div", { class: "req-list" }, r.matching_skills.map((s) => requirement(s, "matched")))
+          ? el("div", { class: "req-list" }, qualificationsFirst(r.matching_skills).map((s) => requirement(s, "matched")))
           : el("p", { class: "empty" }, "No requirements matched."),
       ),
       el(
@@ -527,7 +533,7 @@ function renderMatch(match) {
         { class: "column" },
         el("h3", {}, "Missing skills", el("span", { class: "count" }, `(${r.missing_skills.length})`)),
         r.missing_skills.length
-          ? el("div", { class: "req-list" }, r.missing_skills.map((s) => requirement(s, "missing")))
+          ? el("div", { class: "req-list" }, qualificationsFirst(r.missing_skills).map((s) => requirement(s, "missing")))
           : el("p", { class: "empty" }, "Nothing missing."),
       ),
     ),
@@ -568,11 +574,19 @@ function ratio(label, matched, total, weight) {
   );
 }
 
+const isDuty = (item) => item.kind === "responsibility";
+
+// Qualifications (what the job requires up front) before job duties; order within each kept.
+function qualificationsFirst(items) {
+  return [...items.filter((i) => !isDuty(i)), ...items.filter(isDuty)];
+}
+
 function requirement(item, kind) {
+  const label = isDuty(item) ? "job duty" : item.importance;
   return el(
     "details",
     { class: "req" },
-    el("summary", {}, el("span", { class: "req-name" }, item.skill), el("span", { class: `pill ${item.importance}` }, item.importance)),
+    el("summary", {}, el("span", { class: "req-name" }, item.skill), el("span", { class: `pill ${isDuty(item) ? "duty" : item.importance}` }, label)),
     el(
       "div",
       { class: "req-body" },

@@ -185,6 +185,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .pill.failed, .pill.missing { background: var(--bad-soft); color: var(--bad); }
 .pill.required { background: var(--accent-soft); color: var(--accent); }
 .pill.preferred { background: var(--surface-2); color: var(--muted); }
+.pill.duty { background: var(--warn-soft); color: var(--warn); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {

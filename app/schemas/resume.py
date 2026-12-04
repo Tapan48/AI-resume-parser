@@ -64,8 +64,8 @@ class Project(BaseModel):
     link: str | None
 
 
-class ParsedResume(BaseModel):
-    """Structured resume content. Only facts present in the resume; missing data is null/empty."""
+class ResumeExtraction(BaseModel):
+    """What the LLM extracts. Only facts present in the resume; missing data is null/empty."""
 
     contact: Contact
     summary: str | None = Field(description="Professional summary if the resume has one.")
@@ -74,9 +74,15 @@ class ParsedResume(BaseModel):
     experience: list[Experience] = Field(description="Most recent first.")
     projects: list[Project]
     certifications: list[str]
+
+
+class ParsedResume(ResumeExtraction):
+    """The stored/returned resume: the extraction plus fields computed by the server."""
+
     total_years_experience: float | None = Field(
-        description="Total professional experience in years, estimated from the dates. "
-        "Null if it cannot be estimated."
+        default=None,
+        description="Total professional experience in years, computed by the server from the "
+        "experience dates (overlaps counted once). Null if the dates are too incomplete.",
     )
 
 
