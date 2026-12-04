@@ -125,6 +125,12 @@ class LLMInvalidResponseError(LLMError):
     default_message = "The AI service returned a response that could not be validated."
 
 
+class LLMRequestError(LLMError):
+    code = "LLM_REQUEST_FAILED"
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_message = "The AI service rejected the request."
+
+
 class LLMRefusalError(LLMError):
     code = "LLM_REFUSAL"
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
