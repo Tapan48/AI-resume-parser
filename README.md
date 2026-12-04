@@ -297,11 +297,13 @@ The app also runs as a single Vercel Function (FastAPI preset; Vercel finds `app
 - **Database:** Neon Postgres from the Vercel Marketplace. Its integration sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`; the app prefers the unpooled one (PgBouncer's transaction mode breaks asyncpg prepared statements) and rewrites `postgres://…?sslmode=require` into an asyncpg URL itself.
 - **Secrets** (`OPENAI_API_KEY`, `JWT_SECRET`, `SMTP_*`) live only in the project's encrypted environment variables, never in the repo. Non-secret settings: `ENVIRONMENT=production`, `PUBLIC_APP_URL`, `MAX_UPLOAD_MB=4` (Vercel caps request bodies at 4.5 MB) and `DB_POOL_SIZE=2`.
 - `vercel.json` raises the function's `maxDuration` to 300 s, since a parse or match waits on the LLM.
-- **Migrations and the first admin** run from your machine against the production database, not at deploy time:
+- **Migrations and the first admin** run from your machine against the production database, not at deploy time. Only the database URL is exported: the secrets are stored as Sensitive variables, which `vercel env pull` leaves empty, so loading the whole file with `ENVIRONMENT=production` would fail the startup checks.
 
   ```bash
   vercel env pull .env.production.local --environment=production   # gitignored
-  uv run --env-file .env.production.local alembic upgrade head
-  uv run --env-file .env.production.local python -m app.cli create-admin --email you@example.com
+  export DATABASE_URL_UNPOOLED="$(grep '^DATABASE_URL_UNPOOLED=' .env.production.local | cut -d= -f2- | tr -d '"')"
   rm .env.production.local
+  uv run alembic upgrade head
+  uv run python -m app.cli create-admin --email you@example.com   # asks for a password
+  unset DATABASE_URL_UNPOOLED
   ```
