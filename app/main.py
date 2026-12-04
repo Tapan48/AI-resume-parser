@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.v1 import admin, auth, health, matches, resumes
@@ -91,6 +91,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     async def web_ui() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html", headers=WEB_PAGE_HEADERS)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> RedirectResponse:
+        # Browsers ask for /favicon.ico regardless of the page's <link rel="icon">.
+        return RedirectResponse("/static/favicon.svg", status_code=308)
 
     return app
 

@@ -83,3 +83,36 @@ async def test_hidden_attribute_beats_layout_styles(client: AsyncClient) -> None
     """Views are toggled with `hidden`; a class setting `display` must not override it."""
     css = (await client.get("/static/styles.css")).text
     assert "[hidden] { display: none !important; }" in css
+
+
+BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+
+@pytest.mark.parametrize("path", ["/]", "/)", "/**", "/index.html", "/some/old/page"])
+async def test_unknown_page_in_browser_redirects_home(anon_client: AsyncClient, path: str) -> None:
+    response = await anon_client.get(path, headers=BROWSER)
+    assert response.status_code == 307
+    assert response.headers["location"] == "/"
+
+
+async def test_unknown_path_without_html_accept_stays_json_404(anon_client: AsyncClient) -> None:
+    response = await anon_client.get("/]")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+@pytest.mark.parametrize("path", ["/api/v1/nope", "/static/does-not-exist.js"])
+async def test_api_and_static_404s_are_not_redirected(anon_client: AsyncClient, path: str) -> None:
+    response = await anon_client.get(path, headers=BROWSER)
+    assert response.status_code == 404
+
+
+async def test_unknown_page_post_is_not_redirected(anon_client: AsyncClient) -> None:
+    response = await anon_client.post("/]", headers=BROWSER)
+    assert response.status_code in (404, 405)
+
+
+async def test_favicon_ico_points_to_svg_icon(anon_client: AsyncClient) -> None:
+    response = await anon_client.get("/favicon.ico")
+    assert response.status_code == 308
+    assert response.headers["location"] == "/static/favicon.svg"

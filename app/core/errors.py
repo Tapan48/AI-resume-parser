@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import get_request_id
@@ -251,8 +251,23 @@ async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
-async def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
+def is_page_navigation(request: Request) -> bool:
+    """A browser opening a page (not an API call or a static asset)."""
+    path = request.url.path
+    return (
+        request.method in ("GET", "HEAD")
+        and not path.startswith(("/api/", "/static/"))
+        and "text/html" in request.headers.get("accept", "")
+    )
+
+
+async def http_error_handler(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, StarletteHTTPException)
+    # Shared links often pick up a stray character (`/]`, `/)`) when copied from formatted
+    # text; send browsers to the app instead of a JSON error. Browsers keep the URL fragment
+    # (e.g. `#invite=...`) across the redirect.
+    if exc.status_code == status.HTTP_404_NOT_FOUND and is_page_navigation(request):
+        return RedirectResponse("/", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
     code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
     return JSONResponse(
         status_code=exc.status_code,
