@@ -234,13 +234,13 @@ resume-parser-ai/
 - Token/cost logging per request; simple metrics hook point.
 
 ## 8. Milestone checklist
-- [ ] M1: Skeleton + errors + health (Phases 0–1)
-- [ ] M2: DB + migrations (Phase 2)
-- [ ] M3: PDF upload & extraction working without LLM (Phase 3)
-- [ ] M4: Resume parsing end-to-end (Phases 4–5)
-- [ ] M5: Job matching end-to-end (Phase 6)
-- [ ] M6: Tests ≥ 85%, Docker, README (Phases 7–8)
-- [ ] M7: Polish (Phase 9)
+- [x] M1: Skeleton + errors + health (Phases 0–1)
+- [x] M2: DB + migrations (Phase 2)
+- [x] M3: PDF upload & extraction working without LLM (Phase 3)
+- [x] M4: Resume parsing end-to-end (Phases 4–5)
+- [x] M5: Job matching end-to-end (Phase 6)
+- [x] M6: Tests ≥ 85%, Docker, README (Phases 7–8)
+- [x] M7: Polish (Phase 9)
 
 ## 9. Key risks & mitigations
 | Risk | Mitigation |
