@@ -5,6 +5,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from app.schemas.match import ExperienceAssessment, MatchLLMOutput, RequirementAssessment
 from app.schemas.resume import Contact, Education, Experience, ParsedResume, Project, Skill
 
 T = TypeVar("T", bound=BaseModel)
@@ -105,4 +106,70 @@ def sample_parsed_resume() -> ParsedResume:
         ],
         certifications=[],
         total_years_experience=4.0,
+    )
+
+
+SAMPLE_JOB_DESCRIPTION = """Backend Engineer at Zeta
+
+We are looking for a backend engineer to build our APIs.
+
+Requirements:
+- 3+ years of Python experience
+- Strong knowledge of FastAPI or Django
+- Experience with PostgreSQL
+- Docker
+
+Nice to have: Kubernetes, AWS.
+"""
+
+
+def sample_match_output() -> MatchLLMOutput:
+    """Grounded against SAMPLE_JOB_DESCRIPTION and tests.pdf_factory.SAMPLE_RESUME_TEXT.
+
+    Required 4/4 matched, preferred 1/2 matched -> score 0.8 * 1 + 0.2 * 0.5 = 90.
+    """
+
+    def req(
+        skill: str, importance: str, jd: str, resume: str | None = None
+    ) -> RequirementAssessment:
+        return RequirementAssessment.model_validate(
+            {
+                "skill": skill,
+                "importance": importance,
+                "jd_evidence": jd,
+                "status": "matched" if resume else "missing",
+                "resume_evidence": resume,
+            }
+        )
+
+    return MatchLLMOutput(
+        job_title="Backend Engineer",
+        requirements=[
+            req(
+                "Python",
+                "required",
+                "3+ years of Python experience",
+                "Backend engineer with 4 years of experience building Python APIs.",
+            ),
+            req(
+                "FastAPI",
+                "required",
+                "Strong knowledge of FastAPI or Django",
+                "Built REST APIs with FastAPI and PostgreSQL",
+            ),
+            req("PostgreSQL", "required", "Experience with PostgreSQL", "Django, PostgreSQL"),
+            req("Docker", "required", "Docker", "Led migration of services to Docker"),
+            req("Kubernetes", "preferred", "Nice to have: Kubernetes"),
+            req("AWS", "preferred", "Kubernetes, AWS", "services to Docker and AWS ECS"),
+        ],
+        relevant_experience=[
+            ExperienceAssessment(
+                title="Senior Backend Engineer",
+                company="Acme Corp",
+                relevance="Builds Python REST APIs on FastAPI and PostgreSQL, as the job requires.",
+                resume_evidence="Senior Backend Engineer, Acme Corp",
+            )
+        ],
+        explanation="Strong fit: Python, FastAPI, PostgreSQL and Docker are all evidenced. "
+        "Missing Kubernetes, which is only a nice-to-have.",
     )
