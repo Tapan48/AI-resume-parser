@@ -20,6 +20,8 @@ class ResumeStatus(enum.StrEnum):
 
 class Resume(Base):
     __tablename__ = "resumes"
+    # Fetch server-generated values (timestamps) via RETURNING, so they never lazy-load later.
+    __mapper_args__ = {"eager_defaults": True}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     original_filename: Mapped[str] = mapped_column(String(255))
@@ -52,6 +54,7 @@ class Resume(Base):
 class MatchAnalysis(Base):
     __tablename__ = "match_analyses"
     __table_args__ = (CheckConstraint("match_score BETWEEN 0 AND 100", name="score_range"),)
+    __mapper_args__ = {"eager_defaults": True}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     resume_id: Mapped[uuid.UUID] = mapped_column(
